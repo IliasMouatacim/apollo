@@ -9,6 +9,7 @@ import {
   Sliders, Activity, FolderPlus, ArrowUp, ArrowDown, Trash2, Layers, VolumeX,
   User as UserIcon, LogIn, LogOut, UserPlus, KeyRound, Mail, Crown
 } from "lucide-react";
+import YouTubeImport from "@/components/YouTubeImport";
 import { supabase } from "@/lib/supabase";
 import { extractAudioMetadata } from "@/lib/id3";
 import styles from "./page.module.css";
@@ -2441,6 +2442,7 @@ function UploadModal({
           </button>
         </div>
         
+        <YouTubeImport disabled={isUploading} onImport={(file) => setFiles([file])} />
         <form onSubmit={handleUpload}>
           <div 
             className={`${styles.dropzoneCyber} ${isDropzoneActive ? styles.dropzoneActive : ''}`} 
@@ -2602,7 +2604,7 @@ function UploadModal({
             </div>
           )}
 
-          <button type="submit" className="btn-neon" style={{ width: '100%' }} disabled={isUploading}>
+          <button type="submit" className="btn-neon" style={{ width: '100%' }} disabled={isUploading || isParsingMetadata || parsedTracks.length === 0}>
             {isUploading ? `Uploading ${uploadProgress.completed} / ${uploadProgress.total} Tracks (${Math.round((uploadProgress.completed / (uploadProgress.total || 1)) * 100)}%)` : files.length > 1 ? `Upload ${files.length} Tracks (Full Album)` : "Add to Apollo Library"}
           </button>
         </form>
@@ -2610,3 +2612,4 @@ function UploadModal({
     </div>
   );
 }
+
