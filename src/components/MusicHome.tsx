@@ -46,10 +46,7 @@ export default function MusicHome(props: HomeProps) {
   }
   return <>
     <section className={ui.hero} aria-label="Featured">
-      <picture>
-        <source media="(max-width: 768px)" srcSet="/orbit-mobile.webp" />
-        <img alt="" src="/orbit-desktop.webp" fetchPriority="high" />
-      </picture>
+      <div className={ui.record} aria-hidden="true" />
       <div className={ui.heroText}>
         <div className={ui.kicker}><AudioLines size={18}/>{ready ? 'Made for you' : 'Apollo Music'}</div>
         {loading ? <h1 aria-label="Loading music" className={ui.loading}/> : error ? <>

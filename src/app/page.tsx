@@ -1762,7 +1762,7 @@ export default function Home() {
                   <p>{currentSong.artist}</p>
                   <PlaybackTime audio={audioRef} mode="full" />
                 </> : <>
-                  <img src="/art-0.webp" alt="" />
+                  <img src="/sleeve-0.webp" alt="" />
                   <button className="btn-neon" onClick={() => { setIsVisualizerOpen(false); switchLibrary('my-library'); }}>Choose a track</button>
                 </>}
               </div>

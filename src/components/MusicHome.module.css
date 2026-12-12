@@ -1,14 +1,41 @@
 .hero {
   position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center;
-  background: #101f36; border-radius: 30px; min-height: clamp(307px, 26.5vw, 415px);
+  background: radial-gradient(ellipse at 86% 28%, #324078 0%, #171e39 42%, #101521 78%);
+  border: 1px solid #a1b6ff22; border-radius: 30px; min-height: clamp(307px, 26.5vw, 415px);
   padding: 38px clamp(35px, 4.2vw, 75px); box-shadow: 0 16px 50px #0002;
 }
-.hero picture, .hero picture::after, .hero img { position: absolute; inset: 0; width: 100%; height: 100%; }
-.hero picture { z-index: -1; }
-.hero img { object-fit: cover; object-position: 70% 38%; }
-.hero picture::after {
-  content: ''; border-radius: 30px; box-shadow: inset 0 0 0 1px #ffffff16;
-  background: linear-gradient(90deg, #030c1c81, transparent 70%);
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: radial-gradient(circle, #acceff60 1px, transparent 1.5px) 0 0 / 18px 18px;
+  mask-image: radial-gradient(ellipse at 88% 55%, #000 4%, transparent 62%);
+}
+.record {
+  position: absolute;
+  top: 50%;
+  right: 3%;
+  z-index: -1;
+  width: min(45%, 490px);
+  aspect-ratio: 1;
+  transform: translateY(-50%) rotate(-22deg);
+  border-radius: 50%;
+  border: 1px solid #accaff91;
+  background:
+    radial-gradient(circle, #0d1020 0 2%, #a8c9ff 2.4% 4%, transparent 4.4%),
+    radial-gradient(circle, transparent 0 12%, #ddedff78 12.1% 12.3%, transparent 12.5% 18%, #ddedff78 18.1% 18.3%, transparent 18.5%),
+    radial-gradient(circle, #5276ba 0%, #293666 21%, #111729 22%, transparent 22.8%),
+    repeating-radial-gradient(circle, transparent 0 4px, #b6d2ff29 5px, transparent 6px 8px),
+    conic-gradient(from 25deg, #172141, #5572b1, #131c39, #1d2852, #6e80b8, #202a4e, #172141);
+  box-shadow: inset 0 0 46px #0f172fb0, 0 20px 60px #060813aa, 0 0 84px #597cff2e;
+}
+.record::after {
+  content: '';
+  position: absolute;
+  inset: 5%;
+  border: 1px solid #d5e0ff36;
+  border-radius: inherit;
 }
 .heroText { min-width: 0; max-width: 54%; }
 .kicker { display: flex; align-items: center; gap: 10px; text-transform: uppercase; font-size: 11px; letter-spacing: .19em; font-weight: 700; color: #d3e6ff; }
@@ -61,9 +88,9 @@
 .heart, .icon { display: grid; place-items: center; background-image: linear-gradient(140deg,#ffffff22,#0003); }
 .heart { background: linear-gradient(135deg,#673ed7,#da92c1); }
 .explore { display: grid; grid-template-columns: repeat(3,1fr); gap: 18px; }
-.explore button { display: flex; align-items: center; text-align: left; gap: 14px; font-size: 21px; font-weight: 600; letter-spacing: -.04em; border-radius: 20px; padding: 28px; min-height: clamp(132px,12vw,208px); background: linear-gradient(90deg,#28070bed,#26040635),url('/art-0.webp') center 40% / cover; }
-.explore button:nth-child(2) { background-image: linear-gradient(90deg,#001231e8,#0116332e),url('/art-1.webp'); background-position: center 63%; }
-.explore button:last-child { background-image: linear-gradient(90deg,#181022e6,#11102122),url('/art-3.webp'); }
+.explore button { display: flex; align-items: center; text-align: left; gap: 14px; font-size: 21px; font-weight: 600; letter-spacing: -.04em; border-radius: 20px; padding: 28px; min-height: clamp(132px,12vw,208px); background: radial-gradient(ellipse at 100% 100%, #57478b, #211d3a 65%); border: 1px solid #ffffff20; }
+.explore button:nth-child(2) { background: radial-gradient(ellipse at 100% 100%, #32577a, #122537 65%); }
+.explore button:last-child { background: radial-gradient(ellipse at 100% 100%, #664662, #302238 65%); }
 .explore button svg:last-child { margin-left: auto; width: 19px; }
 .loading { background: #ffffff0c; width: 4em; height: 1em; border-radius: 16px; }
 .placeholder { background: #ffffff05; margin-top: 40px; width: 100%; height: 160px; border-radius: 20px; }
@@ -78,8 +105,14 @@
 }
 @media (max-width: 768px) {
   .hero { border-radius: 24px; min-height: clamp(280px,76vw,362px); align-items: flex-end; padding: 25px 22px; }
-  .hero picture::after { border-radius: 24px; background: linear-gradient(0deg,#020919eb,transparent 71%),linear-gradient(90deg,#03071a99,transparent 90%); }
-  .hero img { object-position: 88% center; }
+  .record { top: -34%; right: -25%; width: 94%; transform: none; }
+  .hero::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(0deg, #0e1422 9%, #0e1422bb 45%, transparent 77%);
+  }
   .heroText { max-width: 100%; width: 100%; }
   .kicker { font-size: 10px; gap: 7px; color: white; }
   .kicker svg { color: #fff; width: 16px; }

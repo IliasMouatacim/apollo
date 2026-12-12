@@ -30,7 +30,7 @@ export function cover(song: Song) {
 function sleeve(song: Song) {
   let hash = 0;
   for (const char of song.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return '/art-' + hash % 6 + '.webp';
+  return '/sleeve-' + hash % 6 + '.webp';
 }
 
 export function trackArt(song: Song) {

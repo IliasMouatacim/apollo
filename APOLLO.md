@@ -11,7 +11,7 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 | Place | What you can do |
 | --- | --- |
 | Home | Play or shuffle **Daily Mix**, a daily selection of up to 25 playable tracks from your library. Tap the list beside Shuffle to see its tracks. |
-| Recently added | Swipe through your newest 12 covers, tap one to play, or choose **See all** to open Library. Apollo supplies artwork when a cover is missing. |
+| Recently added | Swipe through your newest 12 covers, tap one to play, or choose **See all** to open Library. Tracks without covers use abstract placeholders. |
 | On repeat | Play or queue up to five of your most-played songs. This section appears after you start playing music. |
 | Library | Switch between list and grid, filter your collection, or sort by date, title, artist or play count. |
 | Favorites | Tap a heart beside a track or in the player to save or remove a favorite. |

@@ -32,8 +32,6 @@ export default function RootLayout({
     <html lang="en">
       <head>
         <link rel="apple-touch-icon" href="/apollo-icon.png" />
-        <link rel="preload" as="image" href="/orbit-mobile.webp" media="(max-width: 768px)" />
-        <link rel="preload" as="image" href="/orbit-desktop.webp" media="(min-width: 769px)" />
       </head>
       <body>
         <main className="app-container">
