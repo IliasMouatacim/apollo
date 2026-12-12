@@ -73,6 +73,7 @@ function safeSetActionHandler(action: MediaSessionAction, handler: MediaSessionA
 }
 
 export default function Home() {
+  const [youtKey, setYoutKey] = useState('');
   const [songs, setSongs] = useState<Song[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [currentSong, setCurrentSong] = useState<Song | null>(null);
@@ -205,6 +206,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!authReady) return;
+    setYoutKey('');
     if (userId) fetchSongs(userId);
     else {
       setSongs([]);
@@ -1333,7 +1335,7 @@ export default function Home() {
               !user ? <button className="btn-neon" onClick={() => requireAccount(() => {})}>Sign in to search YouTube</button>
               : loadedLibrary !== user.id ? <p role="status">Checking your library…</p>
               : <SongSearch key={user.id + ':' + searchQuery.trim()} query={searchQuery.trim()}
-                  onSave={file => { setDroppedFiles([file]); setIsModalOpen(true); }} />
+                  userId={user.id} youtKey={youtKey} setYoutKey={setYoutKey} onSaved={() => fetchSongs(user.id)} />
             ) : displayedSongs.length === 0 ? (
               <div className={styles.libraryEmpty}>
                 <div className={styles.emptyRecord}><Music size={25} /></div>

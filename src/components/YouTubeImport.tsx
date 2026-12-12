@@ -4,19 +4,20 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
 
-export async function convert(canonical: string, signal: AbortSignal) {
+export async function convert(canonical: string, signal: AbortSignal, provider?: { youtKey: string; title: string; artist: string }) {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('Sign in to import audio.');
   const response = await fetch('/api/youtube', {
-    method: 'POST', signal: signal,
+    method: 'POST', signal, redirect: 'error',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` },
-    body: JSON.stringify({ url: canonical }),
+    body: JSON.stringify({ url: canonical, ...provider }),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(body?.error || 'Import failed. Please try again.');
   }
   const blob = await response.blob();
+  if (!blob.size || !blob.type.startsWith('audio/mpeg')) throw new Error('Apollo did not receive an MP3.');
   const name = decodeURIComponent(response.headers.get('X-Apollo-Filename') || 'YouTube audio.mp3');
   return new File([blob], name, { type: 'audio/mpeg' });
 }

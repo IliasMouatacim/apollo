@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
+import { youtMp3 } from '@/lib/yout';
 import { forwardImport } from '@/lib/import-service';
 
 import { conversionError } from '@/lib/conversion-error';
@@ -55,7 +56,14 @@ export async function POST(request: Request) {
       const query = payload.query.trim();
       if (!query || query.length > 150 || /[\x00-\x1f]/.test(query)) return error('Enter a song or artist name.', 400);
       input = { query };
-    } else input = youtubeVideoUrl(payload?.url);
+    } else {
+      input = youtubeVideoUrl(payload?.url);
+      if (typeof payload.youtKey === 'string' && payload.youtKey) {
+        const title = String(payload.title || 'YouTube audio').slice(0, 150);
+        const artist = String(payload.artist || 'YouTube').slice(0, 100);
+        return youtMp3(input, payload.youtKey, title, artist, request.signal);
+      }
+    }
   } catch (e) { return error(e instanceof Error ? e.message : 'Invalid link.', 400); }
   if (service) {
     try { return await forwardImport(service, request, token, input); }

@@ -1,6 +1,8 @@
 # YouTube MP3 import
 
-Search by title or artist in the main search field. After a short pause, signed-in searches with no library matches go to YouTube through Render. Select Get MP3 on a result, then Download MP3 or Add to library.
+Search by title or artist in the main search field. After a short pause, signed-in searches with no library matches go to YouTube through Render. Tap Download MP3 to start the phone download or Save to Apollo to convert and store the recording in your private library. Neither action navigates to another site. If your browser blocks an automatic download, tap Download again. Apollo reuses the most recent conversion while the search stays open.
+
+If YouTube blocks the native server, use “Use a Yout API key” in search to enable the [Yout API](https://yout.com/api/) for this page session. This requires your own [paid credits](https://yout.com/pricing/api/). New conversions while enabled send the selected URL, title, artist and key through Apollo’s authenticated endpoint directly to Yout. Apollo does not persist the key. Disconnect, reload or sign out to return to the native converter. The separate Upload dialog always uses the native converter.
 
 Alternatively, open Upload, paste a YouTube video link, and tap Get MP3. Once ready, Download MP3 saves a copy to the phone (on iOS the browser may offer a preview or Share → Save to Files). The converted file also fills the existing upload form: review its metadata and tap Add to Apollo Library to save it privately in Supabase. Conversion alone does not save to the library. Keep the screen open during conversion; closing the dialog cancels the request.
 

@@ -6,31 +6,31 @@ import type { Recording } from '@/lib/song-search';
 import { convert } from './YouTubeImport';
 import styles from './SongSearch.module.css';
 
-function RecordingLinks({ id }: { id: string }) {
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
-  const link = 'https://youtu.be/' + id;
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopyState('copied');
-    } catch {
-      setCopyState('manual');
-    }
+async function saveRecording(userId: string, track: Recording, file: File) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session || session.user.id !== userId) throw new Error('Sign in again to save this recording.');
+  const path = userId + '/music/' + crypto.randomUUID() + '.mp3';
+  const media = supabase.storage.from('media');
+  const { error: uploadError } = await media.upload(path, file);
+  if (uploadError) throw new Error('Upload failed. Tap Save to Apollo to retry.');
+  const { error, status } = await supabase.from('songs').insert({
+    url: path, title: track.title, artist: track.artist, user_id: userId, user_email: session.user.email,
+    cover_url: 'https://i.ytimg.com/vi/' + track.id + '/mqdefault.jpg',
+  });
+  if (error) {
+    if (status >= 400 && status < 500) await media.remove([path]);
+    throw new Error('Could not confirm the save. Check your library before retrying.');
   }
-
-  return <>
-    <a className={styles.external} href={'https://yout.com/video/?url=' + encodeURIComponent(link)}
-       target="_blank" rel="noopener noreferrer">MP3 via Yout ↗</a>
-    <button className={styles.copy} type="button" onClick={copy} aria-live="polite">
-      {copyState === 'copied' ? 'Copied' : 'Copy link'}
-    </button>
-    {copyState === 'manual' && <input className={styles.manual} readOnly aria-label="YouTube link"
-      value={link} onFocus={event => event.currentTarget.select()} onClick={event => event.currentTarget.select()} />}
-  </>;
 }
 
-export default function SongSearch({ query, onSave }: { query: string; onSave: (file: File) => void }) {
+type Props = {
+  query: string; userId: string; youtKey: string;
+  setYoutKey: (key: string) => void; onSaved: () => void;
+};
+
+export default function SongSearch({ query, userId, youtKey, setYoutKey, onSaved }: Props) {
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState('');
   const [results, setResults] = useState<Recording[]>([]);
   const [status, setStatus] = useState('Searching YouTube…');
   const [retry, setRetry] = useState(0);
@@ -65,42 +65,80 @@ export default function SongSearch({ query, onSave }: { query: string; onSave: (
 
   useEffect(() => () => { if (ready) URL.revokeObjectURL(ready.href); }, [ready]);
 
-  async function prepare(id: string) {
+  async function prepare(track: Recording, save: boolean) {
+    if (conversion.current) return;
     const controller = new AbortController();
     conversion.current = controller;
     setFailed('');
-    setPending(id);
+    setPending(track.id);
     setStatus('');
-    setReady(undefined);
     try {
-      const file = await convert('https://www.youtube.com/watch?v=' + id, controller.signal);
-      if (!controller.signal.aborted) setReady({ id, file, href: URL.createObjectURL(file) });
+      let audio = ready;
+      if (audio?.id !== track.id) {
+        const provider = youtKey ? { youtKey, title: track.title, artist: track.artist } : undefined;
+        const file = await convert('https://www.youtube.com/watch?v=' + track.id, controller.signal, provider);
+        if (controller.signal.aborted) return;
+        audio = { id: track.id, file, href: URL.createObjectURL(file) };
+        setReady(audio);
+      }
+      if (save) {
+        setSaving(true);
+        await saveRecording(userId, track, audio.file);
+        setSaved(track.id);
+        onSaved();
+      } else {
+        const link = document.createElement('a');
+        link.href = audio.href;
+        link.download = audio.file.name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+      }
     } catch (e) {
-      if (!controller.signal.aborted) { setFailed(id); setStatus((e as Error).message); }
-    } finally { setPending(''); }
+      if (!controller.signal.aborted) { setFailed(track.id); setStatus((e as Error).message); }
+    } finally {
+      conversion.current = null;
+      setPending('');
+      setSaving(false);
+    }
   }
 
   return <section className={styles.results} aria-label="YouTube results">
     <h2>On YouTube</h2>
-    <p>MP3 via Yout opens the song on Yout.com. Tap “Format Shift to MP3” there. Only save audio you have permission to download.</p>
+    <p>Only save audio you own or have permission to download.</p>
+    {youtKey ? <p>Yout enabled · 1 credit per new conversion. <button disabled={!!pending} onClick={() => setYoutKey('')}>Disconnect</button></p> :
+      <details>
+        <summary>Use a Yout API key</summary>
+        <p>Optional if YouTube blocks Apollo. Yout charges one credit per conversion. Apollo keeps your key in memory until you refresh or sign out. Only Yout receives the key from Apollo.</p>
+        <form onSubmit={event => {
+          event.preventDefault();
+          const key = String(new FormData(event.currentTarget).get('key')).trim();
+          if (key) { setYoutKey(key); setFailed(''); setStatus('Tap a recording’s download or save button to use Yout.'); }
+        }}>
+          <input type="password" autoComplete="off" name="key" aria-label="Yout API key" placeholder="Yout API key" required maxLength={512} />
+          <button disabled={!!pending}>Use key</button>
+        </form>
+      </details>}
     <div role="status">{!failed && status}</div>
     {!results.length && status !== 'Searching YouTube…' &&
       <button onClick={() => { setStatus('Searching YouTube…'); setRetry(n => n + 1); }}>Retry search</button>}
     {results.map(track => <article key={track.id}>
-      <a href={'https://www.youtube.com/watch?v=' + track.id} target="_blank" rel="noreferrer">
+      <div className={styles.track}>
         <img alt="" src={'https://i.ytimg.com/vi/' + track.id + '/mqdefault.jpg'} />
         <span><strong>{track.title}</strong><small>{track.artist} · {Math.floor(track.seconds / 60)}:{String(track.seconds % 60).padStart(2, '0')}</small></span>
-      </a>
-      <div className={styles.actions}>
-        <RecordingLinks id={track.id} />
-        {ready?.id === track.id ? <>
-          <a download={ready.file.name} href={ready.href}>Download MP3</a>
-          <button onClick={() => onSave(ready.file)}>Add to library</button>
-        </> : pending === track.id ?
-          <button onClick={() => conversion.current?.abort()}>Converting… Cancel</button> :
-          <button disabled={!!pending} onClick={() => prepare(track.id)}>Get MP3 in Apollo</button>}
       </div>
-      {failed === track.id && <p role="alert" style={{ flexBasis: '100%' }}>{status} <a style={{color:'#c1dc8a'}} href={'https://www.youtube.com/watch?v=' + track.id} target="_blank" rel="noreferrer">Open YouTube</a></p>}
+      <div className={styles.actions}>
+        {pending === track.id ? saving ? <span role="status">Saving to Apollo…</span> :
+          <button onClick={() => conversion.current?.abort()}>Converting… Cancel</button> : <>
+          {ready?.id === track.id ?
+            <a download={ready.file.name} href={ready.href}>Download again</a> :
+            <button disabled={!!pending} onClick={() => prepare(track, false)}>Download MP3</button>}
+          <button disabled={!!pending || saved === track.id} onClick={() => prepare(track, true)}>
+            {saved === track.id ? 'Saved' : 'Save to Apollo'}
+          </button>
+        </>}
+      </div>
+      {failed === track.id && <p role="alert">{status}</p>}
     </article>)}
   </section>;
 }
