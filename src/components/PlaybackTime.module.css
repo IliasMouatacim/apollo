@@ -1,5 +1,5 @@
 .mini { height: 2px; position: absolute; bottom: 0; inset-inline: 16px; background: #ffffff19; }
-.mini div { height: 100%; background: #ffaf96; }
+.mini div { height: 100%; background: #acd0ff; }
 .desktop, .full { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #bdb8c9; font-size: 12px; font-variant-numeric: tabular-nums; width: 100%; }
 .full { flex-wrap: wrap; gap: 0; color: #ece5f2; font-weight: 500; }
 .full input, .desktop input { appearance: none; background: linear-gradient(to right, var(--accent) var(--elapsed), #ffffff35 var(--elapsed)) center / 100% 5px no-repeat; cursor: pointer; min-width: 0; height: 24px; flex: 1; }

@@ -1,0 +1,45 @@
+export type Song = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  year: number | null;
+  url: string;
+  cover_url: string | null;
+  is_liked?: boolean;
+  plays?: number;
+  created_at?: string;
+  genre?: string;
+  user_id?: string | null;
+  user_email?: string | null;
+};
+
+export type Playlist = {
+  id: string;
+  name: string;
+  color: string;
+  songIds: string[];
+};
+
+
+
+export function cover(song: Song) {
+  return song.cover_url || sleeve(song);
+}
+
+function sleeve(song: Song) {
+  let hash = 0;
+  for (const char of song.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return '/art-' + hash % 6 + '.webp';
+}
+
+export function trackArt(song: Song) {
+  return {
+    src: cover(song),
+    onError: (event: React.SyntheticEvent<HTMLImageElement>) => {
+      const image = event.currentTarget;
+      const fallback = sleeve(song);
+      if (image.getAttribute('src') !== fallback) image.src = fallback;
+    },
+  };
+}

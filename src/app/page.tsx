@@ -1,13 +1,13 @@
 "use client";
 
+import { flushSync } from "react-dom";
 import { useEffect, useState, useRef, useMemo } from "react";
-import { 
-  Play, Pause, SkipBack, SkipForward, Volume2, Upload, Music, Plus, X, ChevronDown,
-  Image as ImageIcon, Search, Disc, Flame, Sparkles, Maximize2, Zap, 
-  Radio, Heart, List, Grid, ArrowDownUp, Orbit, Library, AudioLines, Check, Clock, BarChart3, Bookmark, Compass, ShieldCheck,
-  RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, Smartphone, ListMusic,
-  Sliders, Activity, FolderPlus, ArrowUp, ArrowDown, Trash2, Layers, VolumeX,
-  User as UserIcon, LogIn, LogOut, UserPlus, KeyRound, Mail, Crown
+import {
+  House, Pencil, Play, Pause, SkipBack, SkipForward, Volume2, Upload, Music,
+  Plus, X, ChevronDown, Image as ImageIcon, Search, Flame, Sparkles, Maximize2, Zap,
+  Radio, Heart, List, Grid, ArrowDownUp, Orbit, Library, AudioLines, Check,
+  BarChart3, RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic, Sliders, Activity,
+  ArrowUp, ArrowDown, Trash2, User as UserIcon, LogOut,
 } from "lucide-react";
 import PlaybackTime from '@/components/PlaybackTime';
 import { resolveMedia } from '@/lib/private-media';
@@ -19,21 +19,10 @@ import { supabase } from "@/lib/supabase";
 import { extractAudioMetadata } from "@/lib/id3";
 import styles from "./page.module.css";
 
-type Song = {
-  id: string;
-  title: string;
-  artist: string;
-  album: string | null;
-  year: number | null;
-  url: string;
-  cover_url: string | null;
-  is_liked?: boolean;
-  plays?: number;
-  created_at?: string;
-  genre?: string;
-  user_id?: string | null;
-  user_email?: string | null;
-};
+import MusicHome from '@/components/MusicHome';
+import { cover, trackArt, type Song, type Playlist } from '@/components/track-art';
+import { dailyMix } from '@/lib/daily-mix';
+import ui from './Shell.module.css';
 
 const filters = {
   Unplayed: (s: Song) => !s.plays,
@@ -43,15 +32,6 @@ const filters = {
   Synthwave: (s: Song) => /synth|cyber/i.test([s.genre, s.album, s.title].join(' ')),
   Unreleased: (s: Song) => /unreleased|vault/i.test([s.album, s.title].join(' ')),
 };
-
-type Playlist = {
-  id: string;
-  name: string;
-  color: string;
-  songIds: string[];
-};
-
-
 
 function isMobilePlaybackDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
@@ -84,27 +64,7 @@ function safeSetActionHandler(action: MediaSessionAction, handler: MediaSessionA
   }
 }
 
-function cover(song: Song) {
-  return song.cover_url || sleeve(song);
-}
-
-function sleeve(song: Song) {
-  let hash = 0;
-  for (const char of song.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return '/sleeve-' + hash % 6 + '.webp';
-}
-
-function trackArt(song: Song) {
-  return {
-    src: cover(song),
-    onError: (event: React.SyntheticEvent<HTMLImageElement>) => {
-      const image = event.currentTarget;
-      const fallback = sleeve(song);
-      if (image.getAttribute('src') !== fallback) image.src = fallback;
-    },
-  };
-}
-
+type Tab = 'home' | 'my-library' | 'favorites' | 'mix';
 export default function Home() {
   const [apifyAccount, setApifyAccount] = useState<{ id: string; connected: boolean; error?: string }>();
   const [youtKey, setYoutKey] = useState('');
@@ -114,7 +74,20 @@ export default function Home() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isVisualizerOpen, setIsVisualizerOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'my-library' | 'favorites'>('my-library');
+  const [activeTab, setActiveTab] = useState<Tab>('home');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [day, setDay] = useState('');
+  const [mixOrder, setMixOrder] = useState(false);
+  useEffect(() => {
+    const refresh = () => setDay(new Date().toDateString());
+    refresh();
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [likedSongIds, setLikedSongIds] = useState<string[]>([]);
   const [isShuffle, setIsShuffle] = useState(false);
@@ -151,7 +124,9 @@ export default function Home() {
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
   const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState("");
-  const [newPlaylistColor, setNewPlaylistColor] = useState("#00f0ff");
+  const [editingList, setEditingList] = useState<Playlist>();
+  const [selection, setSelection] = useState<string[]>([]);
+  const [playlistQuery, setPlaylistQuery] = useState('');
 
   // Visualizer Studio Tabs & Canvas Engine State
   const [visualizerTab, setVisualizerTab] = useState<'canvas' | 'eq'>('canvas');
@@ -272,7 +247,10 @@ export default function Home() {
     setDroppedFiles([]);
     setVibeFilter('all');
     setSearchQuery('');
-    setActiveTab('my-library');
+    setActiveTab('home');
+    setSearchOpen(false);
+    setMixOrder(false);
+    setIsPlaylistModalOpen(false);
     setIsMobilePlayerExpanded(false);
     if (userId) fetchSongs(userId);
     return () => { libraryVersion.current++; };
@@ -399,36 +377,33 @@ export default function Home() {
     setPlaylists(updated);
     try {
       localStorage.setItem(`apollo_custom_playlists_${user.id}`, JSON.stringify(updated));
-    } catch (e) {}
+    } catch {
+      setNotice('Playlist available for this session only. Device storage is full or unavailable.');
+    }
   };
 
-  const handleCreatePlaylist = () => {
-    if (!newPlaylistName.trim()) return;
-    const newP: Playlist = {
-      id: `pl-${Date.now()}`,
-      name: newPlaylistName.trim(),
-      color: newPlaylistColor || '#00f0ff',
-      songIds: []
-    };
-    savePlaylists([...playlists, newP]);
-    setNewPlaylistName("");
-    setIsPlaylistModalOpen(false);
-  };
-
-  const toggleSongInPlaylist = (playlistId: string, songId: string, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    const updated = playlists.map(p => {
-      if (p.id === playlistId) {
-        const exists = p.songIds.includes(songId);
-        return {
-          ...p,
-          songIds: exists ? p.songIds.filter(id => id !== songId) : [...p.songIds, songId]
-        };
-      }
-      return p;
+  function openPlaylist(playlist?: Playlist) {
+    requireAccount(() => {
+      setEditingList(playlist);
+      setNewPlaylistName(playlist?.name ?? '');
+      setSelection(playlist?.songIds ?? []);
+      setPlaylistQuery('');
+      setIsPlaylistModalOpen(true);
     });
-    savePlaylists(updated);
-  };
+  }
+
+  function savePlaylist() {
+    if (!newPlaylistName.trim()) return;
+    const updated = {
+      id: editingList?.id || crypto.randomUUID(),
+      name: newPlaylistName.trim(),
+      color: editingList?.color || '#4377ce',
+      songIds: selection,
+    };
+    savePlaylists(editingList ? playlists.map(p => p.id === updated.id ? updated : p) : [...playlists, updated]);
+    setIsPlaylistModalOpen(false);
+    switchLibrary('my-library', updated.id);
+  }
 
   // Web Audio API Setup
   const initWebAudio = () => {
@@ -616,8 +591,10 @@ export default function Home() {
     };
   }, [isVisualizerOpen, visualizerTab, isPlaying, currentSong]);
 
-  // Realtime state is scoped to the signed-in account so track details never
-  // cross account boundaries.
+  // Sync only a track ID and transport state. Look up media on this device so
+  // signed URLs, metadata and account details stay out of broadcast messages.
+  const syncLibrary = useRef(songs);
+  useEffect(() => { syncLibrary.current = songs; }, [songs]);
   useEffect(() => {
     if (isPartyMode && user) {
       const channel = supabase.channel(`apollo_party_${user.id}`, {
@@ -625,10 +602,11 @@ export default function Home() {
       });
 
       channel.on('broadcast', { event: 'sync_playback' }, ({ payload }) => {
-        if (!payload) return;
-        if (payload.song && payload.song.id !== currentSong?.id) {
-          setCurrentSong(payload.song);
-          if (audioRef.current) audioRef.current.src = payload.song.url;
+        const track = syncLibrary.current.find(item => item.id === payload?.song?.id);
+        if (!track?.url || track.user_id !== user.id || !Number.isFinite(payload.currentTime) || payload.currentTime < 0) return;
+        if (track.id !== currentSong?.id) {
+          setCurrentSong(track);
+          if (audioRef.current) audioRef.current.src = track.url;
         }
         if (audioRef.current) {
           if (Math.abs(audioRef.current.currentTime - payload.currentTime) > 2) {
@@ -663,7 +641,7 @@ export default function Home() {
         type: 'broadcast',
         event: 'sync_playback',
         payload: {
-          song: song,
+          song: { id: song.id },
           currentTime: audioRef.current.currentTime,
           isPlaying: isPlayingState
         }
@@ -800,7 +778,10 @@ export default function Home() {
       setNotice('Audio unavailable. Reload your library to try again.');
       return;
     }
-    if (fromLibrary) setPlayOrder(displayedSongs.map(item => item.id));
+    if (fromLibrary) {
+      setMixOrder(activeTab === 'mix' && !searching);
+      setPlayOrder(displayedSongs.map(item => item.id));
+    }
     if (currentSong?.id === song.id) {
       togglePlay();
       return;
@@ -1066,12 +1047,15 @@ export default function Home() {
   };
 
   const favorites = useMemo(() => new Set(likedSongIds), [likedSongIds]);
+  const mix = useMemo(() => dailyMix(songs, day), [songs, day]);
+  const activePlaylist = playlists.find(p => p.id === activePlaylistId);
   const collection = useMemo(() => {
+    if (activeTab === 'mix') return mix;
     if (activeTab === 'favorites') return songs.filter(song => favorites.has(song.id));
     if (!activePlaylistId) return songs;
     const ids = new Set(playlists.find(p => p.id === activePlaylistId)?.songIds);
     return songs.filter(song => ids.has(song.id));
-  }, [activeTab, activePlaylistId, playlists, favorites, songs]);
+  }, [activeTab, activePlaylistId, playlists, favorites, songs, mix]);
 
   const availableFilters = useMemo(() => (Object.keys(filters) as (keyof typeof filters)[])
     .filter(key => key === vibeFilter || collection.some(filters[key])), [collection, vibeFilter]);
@@ -1080,6 +1064,7 @@ export default function Home() {
     const list = searchQuery.trim() ? songs.filter(song => matchesSong(song, searchQuery))
       : vibeFilter === 'all' ? collection : collection.filter(filters[vibeFilter]);
 
+    if (activeTab === 'mix' && !searchQuery.trim()) return list;
     return [...list].sort((a, b) => {
       if (sortBy === 'title') return a.title.localeCompare(b.title);
       if (sortBy === 'artist') return a.artist.localeCompare(b.artist);
@@ -1087,11 +1072,10 @@ export default function Home() {
       if (sortBy === 'oldest') return (a.created_at || '').localeCompare(b.created_at || '');
       return (b.created_at || '').localeCompare(a.created_at || '');
     });
-  }, [collection, songs, searchQuery, vibeFilter, sortBy]);
+  }, [activeTab, collection, songs, searchQuery, vibeFilter, sortBy]);
 
-  const totalLikesCount = favorites.size;
-  const collectionTitle = activePlaylistId ? playlists.find(p => p.id === activePlaylistId)?.name :
-    activeTab === 'favorites' ? 'Favorites' : 'My library';
+  const collectionTitle = activePlaylist?.name ?? (activeTab === 'mix' ? 'Daily Mix' :
+    activeTab === 'favorites' ? 'Favorites' : 'Your library');
   const filtering = vibeFilter !== 'all';
   const searching = Boolean(searchQuery.trim());
   const firstTrack = displayedSongs[0];
@@ -1103,9 +1087,39 @@ export default function Home() {
       displayedSongs.filter(track => track.id !== currentSong?.id) : displayedSongs;
     playSong(shuffle ? choices[Math.floor(Math.random() * choices.length)] : firstTrack, true);
   }
+  const home = activeTab === 'home' && !searching;
+  const playingMix = isPlaying && mixOrder && mix.some(song => song.id === currentSong?.id);
+  function playSelection(track: Song, selection: Song[], isMix = false, shuffle = false) {
+    setPlayOrder(selection.map(song => song.id));
+    setIsShuffle(shuffle);
+    setMixOrder(isMix);
+    if (isMix && isPlaying && track.id === currentSong?.id) {
+      if (audioRef.current) audioRef.current.currentTime = 0;
+    } else playSong(track);
+  }
+  function playDailyMix(shuffle: boolean) {
+    if (!shuffle && mixOrder && mix.some(song => song.id === currentSong?.id)) {
+      togglePlay();
+      return;
+    }
+    const choices = shuffle && mix.length > 1 ? mix.filter(song => song.id !== currentSong?.id) : mix;
+    if (choices.length) playSelection(choices[shuffle ? Math.floor(Math.random() * choices.length) : 0], mix, true, shuffle);
+  }
   function focusSearch() {
+    flushSync(() => setSearchOpen(true));
     contentRef.current?.scrollTo(0, 0);
     searchRef.current?.focus({ preventScroll: true });
+  }
+  function closeSearch() {
+    setSearchQuery('');
+    setSearchOpen(false);
+    searchRef.current?.blur();
+    contentRef.current?.scrollTo(0, 0);
+  }
+  function showAccount() {
+    setAuthMode('signin');
+    setAuthError(null);
+    setIsAuthModalOpen(true);
   }
 
   const loading = !authReady || (!!user && loadedLibrary !== user.id && !libraryError);
@@ -1121,15 +1135,27 @@ export default function Home() {
     }, { root: contentRef.current, rootMargin: '500px' });
     observer.observe(moreRef.current);
     return () => observer.disconnect();
-  }, [displayedSongs.length, limit]);
+  }, [displayedSongs.length, limit, home]);
 
-  function switchLibrary(tab: 'my-library' | 'favorites', playlist: string | null = null) {
-    setSearchQuery('');
+  function switchLibrary(tab: Tab, playlist: string | null = null) {
+    closeSearch();
     setVibeFilter('all');
     setActivePlaylistId(playlist);
     setActiveTab(tab);
-    contentRef.current?.scrollTo(0, 0);
   }
+  function goHome() {
+    switchLibrary('home');
+    setSortBy('newest');
+  }
+  const navigation = <>
+    <button aria-current={home && !searchOpen ? 'page' : undefined} onClick={goHome}><House/>Home</button>
+    <button className={ui.searchTab} aria-pressed={searchOpen || searching} onClick={focusSearch}><Search/>Search</button>
+    <button aria-current={!searchOpen && !searching && (activeTab === 'my-library' || activeTab === 'mix') ? 'page' : undefined}
+      onClick={() => switchLibrary('my-library')}><Library/>Library</button>
+    <button aria-current={!searchOpen && !searching && activeTab === 'favorites' ? 'page' : undefined}
+      onClick={() => switchLibrary('favorites')}><Heart/>Favorites</button>
+    <button onClick={() => setIsVisualizerOpen(true)}><AudioLines/>Studio</button>
+  </>;
 
   return (
     <>
@@ -1150,191 +1176,15 @@ export default function Home() {
         </div>
       )}
 
-      <div className={styles.mainApp}>
-        {/* MELO Structured Cyber Dock Sidebar */}
-        <aside className={styles.cyberDock}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-            <div className={styles.brandWrap}>
-              <div className={styles.brandMark}><Orbit size={31} strokeWidth={1.8} /></div><div className={styles.brandText}>apollo</div>
-            </div>
-
-            {/* MAIN NAVIGATION */}
-            <nav className={styles.navSection}>
-              <div className={styles.navLabel}>MAIN</div>
-              <button 
-                className={`${styles.navItem} ${activeTab === 'my-library' && !activePlaylistId ? styles.navItemActive : ''}`}
-                onClick={() => switchLibrary('my-library')}
-              >
-                <Disc size={18} /> Library
-                <span className={styles.dockBadge}>{songs.length}</span>
-              </button>
-
-              <button 
-                className={styles.navItem}
-                onClick={() => setIsVisualizerOpen(true)}
-              >
-                <BarChart3 size={18} style={{ color: 'var(--neon-cyan)' }} /> Sound Studio
-              </button>
-            </nav>
-
-            {/* YOUR MUSIC */}
-            <nav className={styles.navSection}>
-              <div className={styles.navLabel}>YOUR MUSIC</div>
-              <button 
-                className={`${styles.navItem} ${activeTab === 'favorites' ? styles.navItemActive : ''}`}
-                onClick={() => switchLibrary('favorites')}
-              >
-                <Heart size={18} style={{ color: 'var(--neon-pink)' }} /> Favorites
-                <span className={styles.dockBadge}>{totalLikesCount}</span>
-              </button>
-
-              <button 
-                className={styles.navItem} 
-                onClick={() => setIsQueueOpen(true)}
-              >
-                <ListMusic size={18} style={{ color: 'var(--neon-amber)' }} /> Next up
-                {queue.length > 0 && <span className={styles.dockBadge} style={{ background: 'rgba(255,170,0,0.15)', color: 'var(--neon-amber)' }}>{queue.length}</span>}
-              </button>
-            </nav>
-
-            {/* YOUR PLAYLISTS SECTION */}
-            <div className={styles.navSection}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: '0.5rem' }}>
-                <div className={styles.navLabel}>YOUR PLAYLISTS</div>
-                <button 
-                  onClick={() => requireAccount(() => setIsPlaylistModalOpen(true))}
-                  style={{ background: 'none', border: 'none', color: 'var(--neon-cyan)', cursor: 'pointer', padding: '2px' }}
-                  title="Create New Playlist"
-                >
-                  <Plus size={14} />
-                </button>
-              </div>
-
-              {playlists.map(p => (
-                <button
-                  key={p.id}
-                  className={`${styles.navItem} ${activePlaylistId === p.id ? styles.navItemActive : ''}`}
-                  onClick={() => switchLibrary('my-library', p.id)}
-                >
-                  <span className={styles.vibeDot} style={{ color: p.color }}></span> {p.name}
-                  <span className={styles.dockBadge}>{p.songIds.length}</span>
-                </button>
-              ))}
-            </div>
-
-          </div>
-
-          <div className={styles.dockFooter}>
-            {/* USER ACCOUNT CARD WIDGET */}
-            <div className={styles.userProfileCard} onClick={() => setIsAuthModalOpen(true)}>
-              <div className={styles.userAvatarWrap}>
-                {user ? (user.user_metadata?.username?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "I") : <UserIcon size={20} />}
-                {user && <div className={styles.userAvatarBadge}></div>}
-              </div>
-              <div className={styles.userInfo}>
-                <div className={styles.userName}>
-                  {user ? (user.user_metadata?.username || user.email?.split('@')[0]) : "Guest User"}
-                </div>
-                <div className={styles.userRole}>
-                  <Crown size={12} /> {user ? "Private account" : "Sign in required"}
-                </div>
-              </div>
-              {user && (
-                <button 
-                  onClick={(e) => { e.stopPropagation(); handleSignOut(); }}
-                  style={{ background: 'none', border: 'none', color: 'var(--neon-pink)', cursor: 'pointer', padding: '4px' }}
-                  title="Log Out"
-                >
-                  <LogOut size={16} />
-                </button>
-              )}
-            </div>
-
-            <button 
-              className="btn-neon" 
-              style={{ width: '100%', marginTop: '0.25rem', fontSize: '0.8rem', padding: '0.6rem 1rem' }} 
-              onClick={openUpload}
-            >
-              <Upload size={16} /> Upload Track
+      <div className={ui.shell}>
+        <header className={ui.header} data-search={searchOpen || searching}>
+          <div className={ui.bar}>
+            <button className={ui.logo} onClick={goHome} aria-label="Apollo home" title="Home">
+              <Orbit strokeWidth={2.1} aria-hidden="true"/>apollo
             </button>
-          </div>
-        </aside>
-
-        {/* Main Center Content View */}
-        <div ref={contentRef} className={styles.contentArea} data-searching={searching} data-playing={!!currentSong}>
-          <header className={styles.topBar}>
-            <div className={styles.mobileBrandHeader}>
-              <Orbit size={28} strokeWidth={1.8} aria-hidden="true" /> apollo
-            </div>
-            <div className={styles.topActions}>
-              <button 
-                className={isPartyMode ? "btn-neon" : "btn-cyber-outline"} 
-                onClick={() => requireAccount(() => setIsPartyMode(!isPartyMode))}
-                style={{ 
-                  fontSize: '0.8rem', 
-                  padding: '0.45rem 0.85rem',
-                  background: isPartyMode ? 'linear-gradient(135deg, var(--neon-pink), var(--neon-violet))' : 'transparent' 
-                }}
-              >
-                <Radio size={15} style={{ color: isPartyMode ? '#fff' : 'var(--neon-pink)' }} /> <span>Party Sync</span>
-              </button>
-              
-              <button 
-                className="btn-cyber-outline" 
-                aria-label="Account" onClick={() => setIsAuthModalOpen(true)}
-                style={{ fontSize: '0.8rem', padding: '0.45rem 0.85rem', color: user ? 'var(--neon-cyan)' : 'inherit' }}
-              >
-                <UserIcon size={15} /> <span>{user ? (user.user_metadata?.username || user.email?.split('@')[0]) : "Sign In"}</span>
-              </button>
-
-              <button 
-                className="btn-cyber-outline" 
-                onClick={() => setIsQueueOpen(true)}
-                style={{ fontSize: '0.8rem', padding: '0.45rem 0.85rem' }}
-              >
-                <ListMusic size={15} style={{ color: 'var(--neon-amber)' }} /> Queue ({queue.length})
-              </button>
-
-              <button 
-                className="btn-cyber-outline" 
-                onClick={() => setIsVisualizerOpen(true)}
-                style={{ fontSize: '0.8rem', padding: '0.45rem 0.85rem' }}
-              >
-                <Sparkles size={15} style={{ color: 'var(--neon-pink)' }} /> Studio
-              </button>
-
-              <button className="btn-neon" onClick={openUpload}
-              >
-                <Plus size={15} /> Add Track
-              </button>
-            </div>
-          </header>
-
-          {!searching && <section className={styles.dusk} aria-label="Collection">
-            <div className={styles.collectionInfo}>
-              <h1>{collectionTitle}</h1>
-              <span>{loading ? 'Loading your music…' : libraryError ? 'Library unavailable' :
-                displayedSongs.length + (displayedSongs.length === 1 ? ' track' : ' tracks')}
-                {!loading && !libraryError && !filtering && !activePlaylistId && activeTab === 'my-library' && totalLikesCount > 0 &&
-                  <> · {totalLikesCount} {totalLikesCount === 1 ? 'favorite' : 'favorites'}</>}
-              </span>
-              <div className={styles.collectionActions}>
-                {firstTrack || loading ? <>
-                  <button disabled={loading} onClick={() => playCollection(false)}>
-                    {playingFirst ? <><Pause size={17} fill="currentColor"/>Pause</> : <><Play size={17} fill="currentColor"/>Play all</>}
-                  </button>
-                  <button disabled={loading} onClick={() => playCollection(true)}><Shuffle size={17} />Shuffle</button>
-                </> : <button onClick={() => filtering || activeTab === 'favorites' || activePlaylistId ? switchLibrary('my-library') : openUpload()}>
-                  {filtering || activeTab === 'favorites' || activePlaylistId ?
-                    <><Library size={17}/>All tracks</> : <><Plus size={18}/>{user ? 'Add music' : 'Get started'}</>}
-                </button>}
-              </div>
-            </div>
-          </section>}
-
-          <div className={styles.searchRail}>
-            <div className={styles.searchBox}>
-              <Search size={20} aria-hidden="true" />
+            <nav className={ui.desktopNav} aria-label="Music navigation">{navigation}</nav>
+            <div className={ui.find}>
+              <Search size={19}/>
               <input ref={searchRef} aria-label="Search library and YouTube" maxLength={150} type="search"
                 enterKeyHint="search" autoComplete="off" placeholder="Search songs or artists"
                 value={searchQuery} onChange={event => {
@@ -1343,20 +1193,58 @@ export default function Home() {
                 }}
                 onKeyDown={event => {
                   if (event.key === 'Enter') event.currentTarget.blur();
-                  if (event.key === 'Escape') setSearchQuery('');
+                  if (event.key === 'Escape') closeSearch();
                 }} />
-              {searchQuery && <button aria-label="Clear search" onClick={() => {
-                setSearchQuery('');
-                searchRef.current?.blur();
-              }}><X size={18}/></button>}
+              {(searchOpen || searchQuery) && <button aria-label="Clear search" onClick={closeSearch}><X size={17}/></button>}
             </div>
-            <button aria-label="View queue" className={styles.queueShortcut} onClick={() => setIsQueueOpen(true)}>
-              <ListMusic size={21}/>{queue.length > 0 && <span>{queue.length}</span>}
+            <button className={ui.add} aria-label="Add music" title="Add music" onClick={openUpload}><Plus size={20}/><span>Add music</span></button>
+            <button aria-label="View queue" title="Queue" className={ui.queue} onClick={() => setIsQueueOpen(true)}>
+              <ListMusic size={22}/>{queue.length > 0 && <span>{queue.length}</span>}
+            </button>
+            <button className={ui.profile} aria-label="Account" title="Account" onClick={showAccount}>
+              {user ? (user.user_metadata?.username?.[0] || user.email?.[0] || 'A').toUpperCase() : <UserIcon size={20}/>}
             </button>
           </div>
-
-          <section id="music-library" className={styles.gridSection}>
-            {!searching && (filtering || availableFilters.length > 0) &&
+        </header>
+        <div ref={contentRef} className={ui.scroll} data-playing={!!currentSong}>
+          <div className={ui.page}>
+          {home ? <MusicHome mix={mix} songs={songs} playlists={playlists} signedIn={!!user}
+            currentId={currentSong?.id} playing={isPlaying} playingMix={playingMix} loading={loading}
+            error={libraryError} retry={() => fetchSongs()} playMix={playDailyMix} onPlay={playSelection}
+            onQueue={addToQueue} onLibrary={() => {setSortBy('newest'); switchLibrary('my-library');}}
+            onPlaylist={id => switchLibrary('my-library', id)} onNewPlaylist={() => openPlaylist()}
+            onViewMix={() => switchLibrary('mix')} onFavorites={() => switchLibrary('favorites')}
+            onSignIn={showAccount} onAdd={openUpload} onSearch={focusSearch} onStudio={() => setIsVisualizerOpen(true)}
+          /> : <section id="music-library">
+            {!searching && <>
+              <div className={ui.collection}>
+                <div className={ui.stack}>
+                  {collection.length ? collection.slice(0,3).reverse().map(track =>
+                    <img key={track.id} {...trackArt(track)} alt="" />) :
+                    activeTab === 'favorites' ? <Heart size={38}/> : <Library size={38}/>}
+                </div>
+                <div>
+                  <h1>{collectionTitle}</h1>
+                  <span>{displayedSongs.length} {displayedSongs.length === 1 ? 'track' : 'tracks'}</span>
+                </div>
+                <div className={ui.actions}>
+                  {firstTrack && <>
+                    <button onClick={() => playCollection(false)}>
+                      {playingFirst ? <><Pause size={17} fill="currentColor"/>Pause</> : <><Play size={17} fill="currentColor"/>Play all</>}
+                    </button>
+                    <button onClick={() => playCollection(true)} aria-label="Shuffle"><Shuffle size={18}/></button>
+                  </>}
+                  {activePlaylist && <button onClick={() => openPlaylist(activePlaylist)}><Pencil size={15}/>Edit</button>}
+                </div>
+              </div>
+              {activeTab === 'my-library' && user && <div className={ui.lists}>
+                <button aria-pressed={!activePlaylistId} onClick={() => switchLibrary('my-library')}>All tracks</button>
+                {playlists.map(playlist => <button key={playlist.id} aria-pressed={playlist.id === activePlaylistId}
+                  onClick={() => switchLibrary('my-library', playlist.id)}>{playlist.name}</button>)}
+                <button onClick={() => openPlaylist()}><Plus size={15}/>New playlist</button>
+              </div>}
+            </>}
+            {!searching && activeTab !== 'mix' && (filtering || availableFilters.length > 1) &&
               <div className={styles.genres} role="group" aria-label="Filter tracks">
                 <button aria-pressed={!filtering} onClick={() => setVibeFilter('all')}>All</button>
                 {availableFilters.map(key =>
@@ -1365,7 +1253,7 @@ export default function Home() {
               </div>}
             {displayedSongs.length > 0 && <div className={styles.trackTools}>
               <h2>{searching ? 'In your library' : 'Tracks'}</h2>
-              <label className={styles.sortControl}>
+              {(activeTab !== 'mix' || searching) && <label className={styles.sortControl}>
                 <ArrowDownUp size={15}/>
                 <select aria-label="Sort tracks" value={sortBy}
                   onChange={event => setSortBy(event.target.value as typeof sortBy)}>
@@ -1375,7 +1263,7 @@ export default function Home() {
                   <option value="artist">Artist</option>
                   <option value="plays">Most played</option>
                 </select>
-              </label>
+              </label>}
               <button aria-label={viewMode === 'list' ? 'Grid View' : 'List View'}
                 onClick={() => setViewMode(viewMode === 'list' ? 'grid' : 'list')}>
                 {viewMode === 'list' ? <Grid size={18}/> : <List size={20}/>}
@@ -1384,7 +1272,7 @@ export default function Home() {
             {loading ? <div className={styles.skeleton} role="status" aria-label="Loading tracks">
               <div/><div/><div/>
             </div> : searching && !libraryError && displayedSongs.length === 0 ? (
-              !user ? <button className="btn-neon" onClick={() => requireAccount(() => {})}>Sign in to search YouTube</button>
+              !user ? <button className="btn-neon" onClick={showAccount}>Sign in to search YouTube</button>
               : <SongSearch key={user.id + ':' + searchQuery.trim()} query={searchQuery.trim()}
                   userId={user.id} apifyConnected={apifyConnected} apifyChecking={!activeApifyAccount} apifyError={activeApifyAccount?.error}
                   onApifyChange={token => updateApifyConnection(user.id, token)} youtKey={youtKey} setYoutKey={setYoutKey} onSaved={() => fetchSongs(user.id)} />
@@ -1408,117 +1296,39 @@ export default function Home() {
                     user ? <><Search size={16}/>Search music</> : 'Sign in'}
                 </button>
               </div>
-            ) : viewMode === 'list' ? (
-              /* DETAILED TABLE LIST VIEW */
-              <div className={styles.trackTable}>
-                {visibleSongs.map((song, index) => {
-                  const isPlayingThis = currentSong?.id === song.id && isPlaying;
-                  const isLiked = favorites.has(song.id);
-                  return (
-                    <div 
-                      key={song.id}
-                      className={`${styles.tableRow} ${currentSong?.id === song.id ? styles.tableRowActive : ''}`}
-                      onClick={() => playSong(song, true)}
-                    >
-                      <div className={styles.tableIndexCol}>
-                        <span className={styles.tableIndexNum}>{isPlayingThis ? <AudioLines size={16}/> : index + 1}</span>
-                        <img 
-                          {...trackArt(song)} loading="lazy" decoding="async"
-                          alt={song.title} 
-                          className={styles.tableThumb} 
-                        />
-                      </div>
-
-                      <div className={styles.tableMetaCol}>
-                        <div className={styles.tableTitleText}>{isPlayingThis && <AudioLines size={14} />} {song.title}</div>
-                        <div className={styles.tableArtistText}>{song.artist}</div>
-                      </div>
-
-                      <div className={styles.mobileHide} style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {song.album || 'Single Release'}
-                      </div>
-
-                      <div className={styles.mobileHide} style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                        {song.year || '—'}
-                      </div>
-
-                      <div className={styles.tableActionsCol}>
-                        <button 
-                          className="btn-cyber-outline" 
-                          style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
-                          onClick={(e) => addToQueue(song, e)}
-                          title="Add to Next up" aria-label="Add to queue"
-                        >
-                          <Plus size={16} /> <span>Queue</span>
-                        </button>
-                        <button 
-                          className="btn-cyber-outline" 
-                          style={{ padding: '0.4rem', border: 'none', background: 'transparent' }}
-                          aria-pressed={isLiked} aria-label={isLiked ? "Remove from favorites" : "Add to favorites"} onClick={(e) => toggleLike(song.id, e)}
-                        >
-                          <Heart size={18} color={isLiked ? 'var(--neon-pink)' : 'var(--text-muted)'} fill={isLiked ? 'var(--neon-pink)' : 'none'} />
-                        </button>
-                        <button className={styles.tablePlayBtn} aria-label={(isPlayingThis ? "Pause " : "Play ") + song.title} title={isPlayingThis ? "Pause" : "Play"}>
-                          {isPlayingThis ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" style={{ marginLeft: '1px' }} />}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
             ) : (
-              /* 3D CYBER CARD GRID VIEW */
-              <div className={styles.trackGrid}>
-                {visibleSongs.map((song) => {
-                  const isPlayingThis = currentSong?.id === song.id && isPlaying;
-                  return (
-                    <div 
-                      key={song.id}
-                      className={`${styles.cyberCard} ${currentSong?.id === song.id ? styles.cyberCardActive : ''}`}
-                      onClick={() => playSong(song, true)}
-                    >
-                      <button className={styles.cardCoverBox} aria-label={(isPlayingThis ? "Pause " : "Play ") + song.title}>
-                        <img {...trackArt(song)} loading="lazy" decoding="async" alt="" className={styles.cardImage} />
-                        <div className={styles.cardPlayBtnOverlay}>
-                          <div className={styles.playCircleBtn}>
-                            {isPlayingThis ? <Pause size={24} /> : <Play size={24} fill="white" style={{ marginLeft: '3px' }} />}
-                          </div>
-                        </div>
-                      </button>
-
-                      <div className={styles.cardInfo}>
-                        <div className={styles.cardTitle}>{song.title}</div>
-                        <div className={styles.cardSub}>{song.artist}</div>
-                      </div>
-
-                      <button 
-                        className="btn-cyber-outline" 
-                        style={{ width: '100%', marginTop: '0.5rem', fontSize: '0.75rem', padding: '0.35rem' }}
-                        onClick={(e) => addToQueue(song, e)}
-                      >
-                        <Plus size={14} /> Add to Queue
-                      </button>
-
-                      {isPlayingThis && (
-                        <div className={styles.eqContainer} style={{ marginTop: '0.5rem' }}>
-                          <div className={styles.eqBar}></div>
-                          <div className={styles.eqBar}></div>
-                          <div className={styles.eqBar}></div>
-                          <div className={styles.eqBar}></div>
-                        </div>
-                      )}
-                    </div>
-                  );
+              <div className={ui.tracks} data-view={viewMode}>
+                {visibleSongs.map((song, index) => {
+                  const active = song.id === currentSong?.id && isPlaying;
+                  const liked = favorites.has(song.id);
+                  return <div key={song.id} className={ui.track} data-active={active}>
+                    <button className={ui.play} onClick={() => playSong(song, true)}
+                      aria-label={(active ? 'Pause ' : 'Play ') + song.title}>
+                      <span className={ui.index}>{active ? <AudioLines size={17}/> : index + 1}</span>
+                      <span className={ui.art}>
+                        <img {...trackArt(song)} alt="" loading="lazy" decoding="async" />
+                        <span>{active ? <Pause size={18} fill="white"/> : <Play size={18} fill="white"/>}</span>
+                      </span>
+                      <span className={ui.trackMeta}><strong>{song.title}</strong><small>{song.artist}</small></span>
+                      <span className={ui.album}>{song.album}</span>
+                    </button>
+                    <button aria-label="Add to queue" title="Add to queue" onClick={() => addToQueue(song)}><Plus size={19}/></button>
+                    <button aria-pressed={liked} aria-label={liked ? 'Remove from favorites' : 'Add to favorites'}
+                      title={liked ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleLike(song.id)}>
+                      <Heart size={18} fill={liked ? 'currentColor' : 'none'}/>
+                    </button>
+                  </div>;
                 })}
               </div>
             )}
             {visibleSongs.length < displayedSongs.length &&
               <button className="btn-cyber-outline" ref={moreRef} onClick={() => setLimit(n => n + 40)}>Show more tracks</button>}
-          </section>
+          </section>}
+          </div>
         </div>
+        <nav className={ui.dock} aria-label="Music navigation">{navigation}</nav>
       </div>
 
-      {/* Futuristic Cyberdeck Player (Desktop + Mobile Mini Player & Expanded Sheet) */}
       {currentSong && (
         <>
           {/* Mobile Mini Player Bar */}
@@ -1561,7 +1371,7 @@ export default function Home() {
           <div className={styles.cyberPlayer}>
 
             
-            <div className={styles.playerTrackMeta}>
+            <button aria-label="Open Now Playing" className={styles.playerTrackMeta} onClick={() => setIsMobilePlayerExpanded(true)}>
               <div className={styles.playerArtWrap}>
                 <img {...trackArt(currentSong)} alt="" />
               </div>
@@ -1569,7 +1379,7 @@ export default function Home() {
                 <div className={styles.playerTitleText}>{currentSong.title}</div>
                 <div className={styles.playerArtistText}>{currentSong.artist}</div>
               </div>
-            </div>
+            </button>
 
             <div className={styles.playerCenterControls}>
               <div className={styles.controlButtons} style={{ gap: '0.6rem' }}>
@@ -1745,10 +1555,10 @@ export default function Home() {
       {/* USER AUTHENTICATION MODAL */}
       {isAuthModalOpen && (
         <div className={styles.modalBackdrop} onClick={() => setIsAuthModalOpen(false)}>
-          <div className={styles.modalWindow} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-label="Account" aria-modal="true" className={styles.modalWindow} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHead}>
               <h3 className="gradient-text-flashy">
-                {user ? "Your private account" : authMode === 'signin' ? "Sign in to Apollo" : "Create your private account"}
+                {user ? "Account" : authMode === 'signin' ? "Sign in to Apollo" : "Create your private account"}
               </h3>
               <button aria-label="Close dialog" className="btn-cyber-outline" style={{ padding: '0.4rem' }} onClick={() => setIsAuthModalOpen(false)}>
                 <X size={18} />
@@ -1767,21 +1577,16 @@ export default function Home() {
                     {user.user_metadata?.username || user.email?.split('@')[0]}
                   </h4>
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{user.email}</p>
-                  <span style={{ display: 'inline-block', marginTop: '0.5rem', fontSize: '0.72rem', background: 'rgba(0, 240, 255, 0.15)', color: 'var(--neon-cyan)', padding: '0.2rem 0.75rem', borderRadius: '12px', border: '1px solid rgba(0, 240, 255, 0.3)' }}>
-                    🔐 Private account active
-                  </span>
                 </div>
-
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  Your uploads and library are private to this account. Other users cannot see or access them.
-                </p>
-
+                <button className="btn-cyber-outline" aria-pressed={isPartyMode} onClick={() => setIsPartyMode(!isPartyMode)}>
+                  <Radio size={16}/> Party Sync · {isPartyMode ? 'On' : 'Off'}
+                </button>
                 <button 
                   className="btn-cyber-outline" 
                   style={{ width: '100%', color: 'var(--neon-pink)', marginTop: '0.5rem' }}
                   onClick={handleSignOut}
                 >
-                  <LogOut size={16} /> Sign Out of Account
+                  <LogOut size={16} /> Sign out
                 </button>
               </div>
             ) : (
@@ -1957,7 +1762,7 @@ export default function Home() {
                   <p>{currentSong.artist}</p>
                   <PlaybackTime audio={audioRef} mode="full" />
                 </> : <>
-                  <img src="/sleeve-0.webp" alt="" />
+                  <img src="/art-0.webp" alt="" />
                   <button className="btn-neon" onClick={() => { setIsVisualizerOpen(false); switchLibrary('my-library'); }}>Choose a track</button>
                 </>}
               </div>
@@ -2104,78 +1909,30 @@ export default function Home() {
         </div>
       )}
 
-      {/* CREATE PLAYLIST MODAL */}
       {isPlaylistModalOpen && (
-        <div className={styles.modalBackdrop}>
-          <div className={styles.modalWindow}>
-            <div className={styles.modalHead}>
-              <h3 className="gradient-text-flashy">Create Custom Playlist</h3>
-              <button aria-label="Close dialog" className="btn-cyber-outline" style={{ padding: '0.4rem' }} onClick={() => setIsPlaylistModalOpen(false)}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Playlist Name</label>
-                <input 
-                  className="input-cyber" 
-                  placeholder="e.g. 999 Midnight Vibe" 
-                  value={newPlaylistName}
-                  onChange={(e) => setNewPlaylistName(e.target.value)}
-                  autoFocus
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Accent Color</label>
-                <div style={{ display: 'flex', gap: '0.75rem' }}>
-                  {['#00f0ff', '#ff007f', '#8b5cf6', '#ffaa00', '#00ffaa'].map(c => (
-                    <button
-                      key={c}
-                      onClick={() => setNewPlaylistColor(c)}
-                      style={{ 
-                        width: '36px', 
-                        height: '36px', 
-                        borderRadius: '50%', 
-                        background: c, 
-                        border: newPlaylistColor === c ? '3px solid #fff' : 'none',
-                        cursor: 'pointer'
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <button className="btn-neon" style={{ marginTop: '1rem' }} onClick={handleCreatePlaylist}>
-                Create Playlist
-              </button>
-            </div>
+        <dialog className={ui.editor} aria-label="Playlist editor" onCancel={() => setIsPlaylistModalOpen(false)}
+          ref={node => { if (node && !node.open) node.showModal(); }}>
+          <div><h2>{editingList ? 'Edit playlist' : 'New playlist'}</h2>
+            <button aria-label="Close playlist editor" onClick={() => setIsPlaylistModalOpen(false)}><X/></button>
           </div>
-        </div>
+          <input className="input-cyber" aria-label="Playlist name" placeholder="Playlist name" maxLength={65}
+            value={newPlaylistName} onChange={event => setNewPlaylistName(event.target.value)} />
+          <small>Saved on this device for your account.</small>
+          <input className="input-cyber" aria-label="Filter songs" placeholder="Find tracks to add"
+            value={playlistQuery} onChange={event => setPlaylistQuery(event.target.value)}/>
+          <section>
+            {songs.filter(track => !playlistQuery || matchesSong(track, playlistQuery)).map(track =>
+              <button key={track.id} aria-pressed={selection.includes(track.id)}
+                onClick={() => setSelection(ids => ids.includes(track.id) ? ids.filter(id => id !== track.id) : [...ids, track.id])}>
+                <img {...trackArt(track)} alt="" loading="lazy"/><span>{track.title}<small>{track.artist}</small></span>
+                {selection.includes(track.id) ? <Check size={18}/> : <Plus size={18}/>}
+              </button>)}
+          </section>
+          <button className="btn-neon" disabled={!newPlaylistName.trim()} onClick={savePlaylist}>
+            Save playlist · {selection.length} {selection.length === 1 ? 'track' : 'tracks'}
+          </button>
+        </dialog>
       )}
-
-      <nav className={styles.mobileCyberDock} aria-label="Music navigation">
-        <div className={styles.dockPill}>
-          <button className={styles.mobileNavItem} aria-current={activeTab === 'my-library' && !searching ? 'page' : undefined}
-            onClick={() => switchLibrary('my-library')}>
-            <Library size={21}/><span>Library</span>
-          </button>
-          <button className={styles.mobileNavItem} aria-current={activeTab === 'favorites' && !searching ? 'page' : undefined}
-            onClick={() => switchLibrary('favorites')}>
-            <Heart size={20}/><span>Favorites</span>
-          </button>
-          <button className={styles.mobileNavItem} onClick={() => setIsVisualizerOpen(true)}>
-            <AudioLines size={21}/><span>Studio</span>
-          </button>
-          <button className={styles.mobileNavItem} onClick={openUpload}>
-            <Plus size={22}/><span>Add</span>
-          </button>
-        </div>
-        <button className={styles.dockSearch} aria-label="Search music" aria-pressed={searching} onClick={focusSearch}>
-          <Search size={24}/>
-        </button>
-      </nav>
 
       {/* Upload Modal */}
       {isModalOpen && user && (

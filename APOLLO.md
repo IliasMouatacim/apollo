@@ -1,0 +1,56 @@
+# Apollo
+
+[Open Apollo](https://apollo-sepia.vercel.app) · **Your sound. Your space.**
+
+Apollo is a personal music library and player for phones and computers. Sign in with an email address and password to build a collection from your own files and recordings you have permission to save. The music you add is what powers your home screen.
+
+## Finding your way around
+
+Tap **apollo** at the top left to go home from a search, playlist, Favorites or Library. It clears the current search and filters, scrolls back to the top and keeps the current track playing. If a sheet is open, close it first.
+
+| Place | What you can do |
+| --- | --- |
+| Home | Play or shuffle **Daily Mix**, a daily selection of up to 25 playable tracks from your library. Tap the list beside Shuffle to see its tracks. |
+| Recently added | Swipe through your newest 12 covers, tap one to play, or choose **See all** to open Library. Apollo supplies artwork when a cover is missing. |
+| On repeat | Play or queue up to five of your most-played songs. This section appears after you start playing music. |
+| Library | Switch between list and grid, filter your collection, or sort by date, title, artist or play count. |
+| Favorites | Tap a heart beside a track or in the player to save or remove a favorite. |
+| Playlists | Choose **New playlist** in Home or Library. Give it a name, select tracks and save. Open a playlist and tap **Edit** to rename it or change the selection. |
+| Profile | Tap your initial or the person icon at the top right to sign in, register, sign out or switch Party Sync on and off. |
+
+## Getting music into Apollo
+
+**Search by song name.** Tap Search on your phone or use the search field on desktop. Enter a song title, artist, album or a combination. Apollo searches your entire library first. If nothing matches and you're signed in, it looks on YouTube and displays up to five eligible recordings. You don't need a link.
+
+- **Download MP3** sends a file to your browser. On an iPhone, check the Downloads folder in Files. This alone doesn't add it to your Apollo account.
+- **Save to Apollo** uploads the recording to your library so you can stream it on other devices. This alone doesn't put a permanent offline copy in Files.
+- You can cancel a conversion. If an MP3 is already prepared for that result, Apollo can reuse it while the result stays open. Changing the query or leaving results can cancel an active conversion.
+
+**Add a file.** Tap the plus at the top or **Add music** on desktop. Choose one or more audio files. On desktop you can also drag files into Apollo. Apollo reads supported tags and embedded covers, and lets you enter a title, artist, album, year and custom cover. When uploading a batch, leave shared fields blank to keep track-specific metadata.
+
+**Use a link.** If you already have the URL, expand **Import a YouTube link** in Add music. Use a single video, not a playlist or live stream. Search and direct import target recordings up to 10 minutes long. Availability, file size and provider limits may prevent conversion.
+
+**Conversion services.** Apollo uses a hosted audio service for YouTube searches and direct conversions. If you connect Apify from the search results, Apollo encrypts its token for your account and uses Apify for conversion. You can disconnect it from the same place. An optional Yout key for search results lasts only for the current session. Providers may use credits. Before repeating a timed-out request, check your provider's run history.
+
+## Listening
+
+- Tap a track or cover to play or pause. Tap the mini-player artwork or title to open **Now Playing**. Drag the timeline to seek. Shuffle changes the order. Repeat cycles through off, all and one track.
+- **Play all** follows the current collection and sort order. Tap the plus beside a track to add it to the queue. Open the list icon at the top to play, move, remove or clear queued tracks. The queue takes priority over normal playback.
+- **Studio** offers playback speeds of 0.8×, 1×, 1.25× and 1.5×. Touch devices use native audio for background playback. Compatible desktop browsers also offer a live spectrum, a five-band equalizer, presets and bass controls.
+- **Party Sync** is an optional playback control for devices signed into the same account. Turn it on at both ends. Playback starts and pauses can carry the track and position across devices. A browser may require a tap before audio can start.
+- On desktop, when focus is outside a control, Space plays or pauses, the arrow keys seek ten seconds and Shift plus an arrow skips tracks. On supported devices, lock-screen media controls can also control playback.
+
+## What stays where
+
+| Location | Data |
+| --- | --- |
+| Your Apollo account | Uploaded music, saved recordings, covers, favorites, play counts and an encrypted Apify connection if enabled |
+| This browser on this device | Custom playlists, separated by account. Clearing site data may erase them. |
+| Current open session | Queue, current playback, speed, search results and an optional Yout key |
+| Device storage | Files explicitly downloaded through the browser |
+
+In Safari on iPhone, tap **Share → Add to Home Screen**. In Chrome on Android, use **Install app** or **Add to Home screen**. Apollo needs internet access to search, stream account tracks, upload and convert music. Download files separately if you need to listen offline.
+
+## How it's built
+
+Apollo uses Next.js, React and TypeScript. GitHub hosts the source. Vercel serves the web app, Supabase manages authentication, music storage and library data, and Render hosts the audio service with yt-dlp and FFmpeg. See [YouTube import setup](YOUTUBE-IMPORT.md) for deployment details.
