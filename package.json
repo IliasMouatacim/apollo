@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@fontsource-variable/space-grotesk": "^5.3.1",
     "@supabase/supabase-js": "^2.117.2",
     "lucide-react": "1.52.0",
     "next": "16.3.8",

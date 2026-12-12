@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Download, Plus, MonitorPlay } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import type { Recording } from '@/lib/song-search';
 import { convert } from './YouTubeImport';
@@ -124,10 +125,10 @@ export default function SongSearch({ query, userId, apifyConnected, apifyCheckin
   }
 
   return <section className={styles.results} aria-label="YouTube results">
-    <h2>On YouTube</h2>
+    <h2><MonitorPlay size={24} /> On YouTube</h2>
     <p>Only save audio you own or have permission to download.</p>
     {apifyChecking ? <p role="status">Checking your Apify connection…</p> :
-      apifyConnected ? <p>Apify connected <button disabled={!!pending || changingApify} onClick={() => void changeApify()}>Disconnect Apify</button></p> :
+      apifyConnected ? <details><summary className={styles.connected}>Apify connected</summary><button disabled={!!pending || changingApify} onClick={() => void changeApify()}>Disconnect Apify</button></details> :
       <details>
         <summary>Connect Apify</summary>
         <p>Use your Apify API token to download within the free monthly allowance. Apollo saves it to your account so you can use it after refreshing or signing in on another device.</p>
@@ -169,9 +170,9 @@ export default function SongSearch({ query, userId, apifyConnected, apifyCheckin
           <><span role="status">{progress}</span><button onClick={() => conversion.current?.abort()}>Cancel</button></> : <>
           {ready?.id === track.id ?
             <a download={ready.file.name} href={ready.href}>Download again</a> :
-            <button disabled={!!pending || apifyChecking || changingApify} onClick={() => prepare(track, false)}>Download MP3</button>}
+            <button disabled={!!pending || apifyChecking || changingApify} onClick={() => prepare(track, false)}><Download size={16}/>Download MP3</button>}
           <button disabled={!!pending || apifyChecking || changingApify || saved === track.id} onClick={() => prepare(track, true)}>
-            {saved === track.id ? 'Saved' : 'Save to Apollo'}
+            {saved === track.id ? 'Saved' : <><Plus size={17}/>Save to Apollo</>}
           </button>
         </>}
       </div>
