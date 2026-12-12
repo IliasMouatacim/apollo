@@ -53,7 +53,7 @@ export default function SongSearch({ query, userId, apifyConnected, apifyCheckin
         const { data } = await supabase.auth.getSession();
         if (!data.session) throw new Error('Sign in again to search YouTube.');
         const response = await fetch('/api/youtube', {
-          method: 'POST', signal,
+          method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token },
           body: JSON.stringify({ query }),
         });
@@ -63,9 +63,9 @@ export default function SongSearch({ query, userId, apifyConnected, apifyCheckin
         setResults(body.results);
         setStatus(body.results.length ? '' : 'No recordings up to 10 minutes found. Try another title or artist.');
       } catch (e) {
-        if (!signal.aborted) setStatus((e as Error).message);
+        if (!signal.aborted) setStatus((e as Error).name === 'TimeoutError' ? 'Search timed out. Try again.' : (e as Error).message);
       }
-    }, 650);
+    }, 350);
     return () => { clearTimeout(timer); controller.abort(); conversion.current?.abort(); };
   }, [query, retry]);
 
@@ -162,7 +162,7 @@ export default function SongSearch({ query, userId, apifyConnected, apifyCheckin
       <button onClick={() => { setStatus('Searching YouTube…'); setRetry(n => n + 1); }}>Retry search</button>}
     {results.map(track => <article key={track.id}>
       <div className={styles.track}>
-        <img alt="" src={'https://i.ytimg.com/vi/' + track.id + '/mqdefault.jpg'} />
+        <img loading="lazy" decoding="async" alt="" src={'https://i.ytimg.com/vi/' + track.id + '/mqdefault.jpg'} />
         <span><strong>{track.title}</strong><small>{track.artist} · {Math.floor(track.seconds / 60)}:{String(track.seconds % 60).padStart(2, '0')}</small></span>
       </div>
       <div className={styles.actions}>

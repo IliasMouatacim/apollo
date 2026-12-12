@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Apollo 999",
+    title: "Apollo",
   },
   formatDetection: {
     telephone: false,
@@ -19,10 +19,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover",
-  themeColor: "#100f16",
+  themeColor: "#0d0c17",
 };
 
 export default function RootLayout({
@@ -33,10 +31,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <head>
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <meta name="apple-mobile-web-app-title" content="Apollo" />
-        <link rel="apple-touch-icon" href="https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=180&q=80" />
+        <link rel="apple-touch-icon" href="/apollo-icon.png" />
+        <link rel="preload" as="image" href="/orbit-small.webp" media="(max-width: 768px)" />
+        <link rel="preload" as="image" href="/orbit-wide.webp" media="(min-width: 769px)" />
       </head>
       <body>
         <main className="app-container">
@@ -47,15 +44,7 @@ export default function RootLayout({
             __html: `
               if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js').then(
-                    function(registration) {
-                      console.log('ServiceWorker registration successful');
-                      registration.update();
-                    },
-                    function(err) {
-                      console.log('ServiceWorker registration failed: ', err);
-                    }
-                  );
+                  navigator.serviceWorker.register('/sw.js').catch(() => {});
                 });
               }
             `,

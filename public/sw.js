@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apollo-999-cache-v3';
+const CACHE_NAME = 'apollo-999-cache-v4';
 
 const urlsToCache = [
   '/',
@@ -22,22 +22,10 @@ self.addEventListener('fetch', (event) => {
   }
 
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
-    return;
-  }
+  // Leave API calls, streaming media, and static assets to the browser.
+  if (url.origin !== self.location.origin || !urlsToCache.includes(url.pathname) ||
+      url.search || event.request.headers.has('range')) return;
 
-  // Let the browser fetch private media directly. Native handling preserves
-  // byte-range requests used by mobile background and lock-screen playback,
-  // and avoids retaining signed, user-specific files in the app cache.
-  if (
-    event.request.destination === 'audio' ||
-    event.request.destination === 'video' ||
-    event.request.headers.has('range')
-  ) {
-    return;
-  }
-
-  // Network-first strategy for everything else
   event.respondWith(
     fetch(event.request).catch(() => {
       return caches.match(event.request);
@@ -51,7 +39,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((cacheName) => {
-          if (cacheWhitelist.indexOf(cacheName) === -1) {
+          if (cacheName.startsWith('apollo-999-cache-') && !cacheWhitelist.includes(cacheName)) {
             return caches.delete(cacheName);
           }
         })

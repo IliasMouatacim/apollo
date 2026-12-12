@@ -87,7 +87,7 @@ export default function YouTubeImport({ onImport, disabled, apifyConnected }: { 
 
   return <section aria-label="Import from YouTube" style={{ display: 'grid', gap: 12, marginBottom: 24 }}>
     <label htmlFor="youtube-link">Import from YouTube</label>
-    <input id="youtube-link" type="url" inputMode="url" placeholder="Paste a YouTube video link" value={url}
+    <input className="input-cyber" id="youtube-link" type="url" inputMode="url" placeholder="Paste a YouTube video link" value={url}
       disabled={busy || disabled} onChange={e => setUrl(e.target.value)} style={{ width: '100%', minHeight: 44, fontSize: 16 }} />
     <small>Single videos up to 10 minutes. Only import audio you own or have permission to download.</small>
     <button type="button" className="btn-cyber-outline" disabled={busy || disabled || !url.trim()} onClick={importAudio}>

@@ -1,21 +1,27 @@
 {
-  "name": "Apollo 999",
+  "name": "Apollo",
   "short_name": "Apollo",
   "description": "Your private music library and audio studio.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
-  "background_color": "#0e0d14",
-  "theme_color": "#0e0d14",
-  "categories": ["music", "entertainment"],
+  "background_color": "#0d0c17",
+  "theme_color": "#0d0c17",
+  "categories": [
+    "music",
+    "entertainment"
+  ],
   "icons": [
     {
-      "src": "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=512&q=80",
+      "src": "/apollo-icon.png",
       "sizes": "512x512",
-      "type": "image/jpeg",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
