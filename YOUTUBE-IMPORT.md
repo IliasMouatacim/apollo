@@ -22,3 +22,9 @@ The endpoint verifies a Supabase bearer token. Conversion runs one request per s
 ## Validation
 
 Run `node --experimental-strip-types --test tests/youtube.test.mjs` on Node 24, then `npm run build`. For a live smoke test, sign in and import a short video you have permission to download; confirm its MP3 plays and downloads, then save it and confirm it appears in the private library. Also check invalid links, logged-out requests, unavailable videos, cancellation and repeated imports on a phone.
+
+## Keep the existing Vercel app
+
+Deploy this repo's `render.yaml` Blueprint on Render. It uses the Dockerfile and a free web instance (which can sleep when idle). The health endpoint is `/api/health`. After deployment, set `YOUTUBE_IMPORT_SERVICE_URL=https://YOUR-SERVICE.onrender.com` on Vercel for production, and redeploy. Leave that variable unset on Render to avoid a relay loop. The phone continues using its existing Vercel URL and account; only conversion requests go to Render. The user's Supabase access token is verified on both servers, and no service-role key is required. Audio responses are streamed through Vercel.
+
+If a free instance's cold start takes too long, retry after it wakes. A paid always-on instance can improve this, but requires a separate billing decision. YouTube can also block datacenter addresses; test the actual deployment before relying on downloads. The Cloud workspace's outbound proxy rejected the YouTube test request with HTTP 403, so a live conversion could not be verified here.
