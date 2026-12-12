@@ -59,7 +59,9 @@ export async function POST(request: Request) {
     } else {
       input = youtubeVideoUrl(payload?.url);
       if (typeof payload.apifyToken === 'string') {
-        return apifyMp3(input, payload.apifyToken, String(payload.title || 'YouTube audio').slice(0, 150), request.signal);
+        const runId = typeof payload.apifyRunId === 'string' ? payload.apifyRunId : undefined;
+        return apifyMp3(input, payload.apifyToken, String(payload.title || 'YouTube audio').slice(0, 150),
+          request.signal, runId, payload.cancelApify === true);
       }
       if (typeof payload.youtKey === 'string' && payload.youtKey) {
         const title = String(payload.title || 'YouTube audio').slice(0, 150);

@@ -37,6 +37,7 @@ export default function SongSearch({ query, userId, apifyToken, setApifyToken, y
   const [retry, setRetry] = useState(0);
   const [failed, setFailed] = useState('');
   const [pending, setPending] = useState('');
+  const [progress, setProgress] = useState('Preparing…');
   const [ready, setReady] = useState<{ id: string; file: File; href: string }>();
   const conversion = useRef<AbortController | null>(null);
 
@@ -72,12 +73,13 @@ export default function SongSearch({ query, userId, apifyToken, setApifyToken, y
     conversion.current = controller;
     setFailed('');
     setPending(track.id);
+    setProgress('Preparing…');
     setStatus('');
     try {
       let audio = ready;
       if (audio?.id !== track.id) {
         const provider = apifyToken ? { apifyToken, title: track.title } : youtKey ? { youtKey, title: track.title, artist: track.artist } : undefined;
-        const file = await convert('https://www.youtube.com/watch?v=' + track.id, controller.signal, provider);
+        const file = await convert('https://www.youtube.com/watch?v=' + track.id, controller.signal, provider, setProgress);
         if (controller.signal.aborted) return;
         audio = { id: track.id, file, href: URL.createObjectURL(file) };
         setReady(audio);
@@ -150,7 +152,7 @@ export default function SongSearch({ query, userId, apifyToken, setApifyToken, y
       </div>
       <div className={styles.actions}>
         {pending === track.id ? saving ? <span role="status">Saving to Apollo…</span> :
-          <button onClick={() => conversion.current?.abort()}>Converting… Cancel</button> : <>
+          <><span role="status">{progress}</span><button onClick={() => conversion.current?.abort()}>Cancel</button></> : <>
           {ready?.id === track.id ?
             <a download={ready.file.name} href={ready.href}>Download again</a> :
             <button disabled={!!pending} onClick={() => prepare(track, false)}>Download MP3</button>}
