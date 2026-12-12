@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
+import { forwardImport } from '@/lib/import-service';
 
 export const runtime = 'nodejs';
 export const maxDuration = 180;
@@ -14,7 +15,8 @@ let busy = false;
 const error = (message: string, status: number) => Response.json({ error: message }, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function POST(request: Request) {
-  if (process.env.YOUTUBE_IMPORT_ENABLED !== 'true') return error('YouTube import is not enabled on this server yet.', 503);
+  const service = process.env.YOUTUBE_IMPORT_SERVICE_URL;
+  if (!service && process.env.YOUTUBE_IMPORT_ENABLED !== 'true') return error('YouTube import is not enabled on this server yet.', 503);
   const token = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
   if (!token) return error('Sign in to import audio.', 401);
   const { data, error: authError } = await supabase.auth.getUser(token);
@@ -25,6 +27,10 @@ export async function POST(request: Request) {
     if (body.length > 4096) return error('Request too large.', 413);
     url = youtubeVideoUrl(JSON.parse(body).url);
   } catch (e) { return error(e instanceof Error ? e.message : 'Invalid link.', 400); }
+  if (service) {
+    try { return await forwardImport(service, request, token, url); }
+    catch { return error('The conversion server is unavailable. Please try again shortly.', 502); }
+  }
   if (busy) return error('Another import is running. Please try again shortly.', 429);
   busy = true;
   let directory: string | undefined;
