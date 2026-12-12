@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
 import { forwardImport } from '@/lib/import-service';
 
+import { conversionError } from '@/lib/conversion-error';
 import { recordings } from '@/lib/song-search';
 
 import { setTimeout as delay } from 'node:timers/promises';
@@ -67,16 +68,18 @@ export async function POST(request: Request) {
   let directory: string | undefined;
   try {
     directory = await mkdtemp(join(tmpdir(), 'apollo-youtube-'));
-    await run('yt-dlp', [
+    const result = await run('yt-dlp', [
       '--ignore-config', '--js-runtimes', 'node', '--no-playlist', '--no-progress', '--no-cache-dir',
       '--socket-timeout', '15', '--retries', '1', '--fragment-retries', '1',
       '--match-filter', 'duration <= 600 & !is_live', '--max-filesize', '30M',
-      '-f', 'bestaudio[ext=m4a]/bestaudio', '-x', '--audio-format', 'mp3',
+      '-f', 'bestaudio[ext=m4a]/bestaudio/best[acodec!=none][height<=480]/best[acodec!=none]', '-x', '--audio-format', 'mp3',
       '--audio-quality', '192K', '--embed-metadata', '--write-info-json',
       '-o', join(directory, 'audio.%(ext)s'), '--', url,
     ], { timeout: 150_000, maxBuffer: 1024 * 1024, signal: request.signal });
     const path = join(directory, 'audio.mp3');
-    if ((await stat(path)).size > 30 * 1024 * 1024) return error('Audio exceeds the 30 MB limit.', 413);
+    const output = await stat(path).catch(() => null);
+    if (!output?.size) throw new Error(result.stderr + '\n' + result.stdout);
+    if (output.size > 30 * 1024 * 1024) return error('Audio exceeds the 30 MB limit.', 413);
     const info = JSON.parse(await readFile(join(directory, 'audio.info.json'), 'utf8'));
     const title = String(info.title || 'YouTube audio').replace(/[\x00-\x1f\x7f/\\]/g, '_').slice(0, 120);
     const audio = await readFile(path);
@@ -88,7 +91,12 @@ export async function POST(request: Request) {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT' && !directory) return error('Temporary storage is unavailable.', 503);
     if ((e as NodeJS.ErrnoException).code === 'ENOENT' && (e as { syscall?: string }).syscall?.includes('spawn')) return error('The server needs yt-dlp and FFmpeg installed.', 503);
-    return error('Could not import this video. It may be unavailable, restricted, over 10 minutes, or YouTube may be blocking downloads. Try another link.', 422);
+    const failure = e as { stderr?: string; stdout?: string; message?: string; killed?: boolean };
+    const details = [failure.stderr, failure.stdout, failure.message].join('\n');
+    const { reason, message } = conversionError(failure.killed ? 'timeout' : details);
+    // Never log tokens, URLs, video metadata or raw subprocess output.
+    console.warn('MP3 conversion failed', reason);
+    return error(message, reason === 'timeout' ? 504 : 422);
   } finally {
     if (directory) await rm(directory, { recursive: true, force: true }).catch(() => {});
     busy = false;

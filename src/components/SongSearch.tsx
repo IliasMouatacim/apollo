@@ -10,6 +10,7 @@ export default function SongSearch({ query, onSave }: { query: string; onSave: (
   const [results, setResults] = useState<Recording[]>([]);
   const [status, setStatus] = useState('Searching YouTube…');
   const [retry, setRetry] = useState(0);
+  const [failed, setFailed] = useState('');
   const [pending, setPending] = useState('');
   const [ready, setReady] = useState<{ id: string; file: File; href: string }>();
   const conversion = useRef<AbortController | null>(null);
@@ -43,6 +44,7 @@ export default function SongSearch({ query, onSave }: { query: string; onSave: (
   async function prepare(id: string) {
     const controller = new AbortController();
     conversion.current = controller;
+    setFailed('');
     setPending(id);
     setStatus('');
     setReady(undefined);
@@ -50,14 +52,14 @@ export default function SongSearch({ query, onSave }: { query: string; onSave: (
       const file = await convert('https://www.youtube.com/watch?v=' + id, controller.signal);
       if (!controller.signal.aborted) setReady({ id, file, href: URL.createObjectURL(file) });
     } catch (e) {
-      if (!controller.signal.aborted) setStatus((e as Error).message);
+      if (!controller.signal.aborted) { setFailed(id); setStatus((e as Error).message); }
     } finally { setPending(''); }
   }
 
   return <section className={styles.results} aria-label="YouTube results">
     <h2>On YouTube</h2>
     <p>No library matches. Only download audio you own or have permission to save.</p>
-    <div role="status">{status}</div>
+    <div role="status">{!failed && status}</div>
     {!results.length && status !== 'Searching YouTube…' &&
       <button onClick={() => { setStatus('Searching YouTube…'); setRetry(n => n + 1); }}>Retry search</button>}
     {results.map(track => <article key={track.id}>
@@ -73,6 +75,7 @@ export default function SongSearch({ query, onSave }: { query: string; onSave: (
           <button onClick={() => conversion.current?.abort()}>Converting… Cancel</button> :
           <button disabled={!!pending} onClick={() => prepare(track.id)}>Get MP3</button>}
       </div>
+      {failed === track.id && <p role="alert" style={{ flexBasis: '100%' }}>{status} <a style={{color:'#c1dc8a'}} href={'https://www.youtube.com/watch?v=' + track.id} target="_blank" rel="noreferrer">Open YouTube</a></p>}
     </article>)}
   </section>;
 }
