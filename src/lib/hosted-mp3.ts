@@ -54,7 +54,8 @@ async function mp3Response(body: ReadableStream<Uint8Array>, title: string, unav
   } });
 }
 
-const apifyRun = 'https://api.apify.com/v2/acts/streamers~youtube-video-downloader/run-sync-get-dataset-items?timeout=120&maxTotalChargeUsd=0.25';
+// This Actor requires a maximum charge of at least $0.50 per run.
+const apifyRun = 'https://api.apify.com/v2/acts/streamers~youtube-video-downloader/run-sync-get-dataset-items?timeout=120&maxTotalChargeUsd=0.50';
 
 export async function apifyMp3(url: string, token: string, title: string, signal: AbortSignal) {
   if (!/^apify_api_[A-Za-z0-9_-]{10,150}$/.test(token)) return failure('Enter a valid Apify API token.', 400);
@@ -75,24 +76,29 @@ export async function apifyMp3(url: string, token: string, title: string, signal
     if (!run.ok) {
       await run.body?.cancel();
       if (run.status === 401 || run.status === 403) return failure('Apify rejected the token. Check it and reconnect.', 403);
+      if (run.status === 400) return failure('Apify rejected the conversion settings. No MP3 was produced.');
+      if (run.status === 408 || run.status === 504) return failure('Apify timed out. Check the latest run in Apify before retrying.', 504);
       if (run.status === 402) return failure('Your Apify allowance is exhausted. Check your usage in Apify.', 402);
       if (run.status === 429) return failure('Apify is busy. Wait before retrying.', 429);
       return unavailable();
     }
     const items: unknown = await run.json();
-    if (!Array.isArray(items) || items.length !== 1 || typeof items[0]?.downloadedFileUrl !== 'string') return unavailable();
+    if (!Array.isArray(items) || items.length !== 1 || typeof items[0]?.downloadedFileUrl !== 'string' || !items[0].downloadedFileUrl) {
+      return failure('Apify finished without a downloadable file. Open your latest Apify run to see why.');
+    }
     const file = new URL(items[0].downloadedFileUrl);
     // Only read the file from Apify's API. Never forward the token to a provider-supplied host.
     if (file.origin !== 'https://api.apify.com' || file.username || file.password ||
       !/^\/v2\/key-value-stores\/[A-Za-z0-9_-]+\/records\/[^/]+$/i.test(file.pathname)) return unavailable();
-    file.search = '';
     file.hash = '';
-    const audio = await fetch(file, options);
+    // Apify can own the storage and return a signed URL. Keep that signature
+    // intact, and use the user's token only for an unsigned Apify file URL.
+    const audio = await fetch(file, file.search ? { ...options, headers: {} } : options);
     if (!audio.ok || !audio.body) {
       await audio.body?.cancel();
-      return unavailable();
+      return failure('Apify created a file, but Apollo couldn’t retrieve it.');
     }
-    return await mp3Response(audio.body, title, unavailable);
+    return await mp3Response(audio.body, title, () => failure('Apify returned a file that isn’t a valid MP3.'));
   } catch {
     return unavailable();
   }

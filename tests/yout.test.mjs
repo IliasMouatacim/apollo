@@ -40,13 +40,14 @@ test('Apify converts one video with a spending cap and reads only its own storag
   const file = 'https://api.apify.com/v2/key-value-stores/abc/records/song.mp3';
   const mock = t.mock.method(globalThis, 'fetch', async (endpoint, init) => {
     assert.equal(init.redirect, 'error');
-    assert.equal(init.headers.Authorization, 'Bearer ' + token);
     if (init.method === 'POST') {
-      assert.equal(new URL(endpoint).searchParams.get('maxTotalChargeUsd'), '0.25');
+      assert.equal(init.headers.Authorization, 'Bearer ' + token);
+      assert.equal(new URL(endpoint).searchParams.get('maxTotalChargeUsd'), '0.50');
       assert.deepEqual(JSON.parse(init.body), { videos: [{ url }], preferredFormat: 'mp3', storeInKVStore: true });
-      return Response.json([{ downloadedFileUrl: file + '?token=remove-me' }]);
+      return Response.json([{ downloadedFileUrl: file + '?signature=example' }]);
     }
-    assert.equal(String(endpoint), file);
+    assert.equal(String(endpoint), file + '?signature=example');
+    assert.deepEqual(init.headers, {});
     return new Response(audio);
   });
   const result = await apifyMp3(url, token, 'Track', new AbortController().signal);
