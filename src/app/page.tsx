@@ -4,13 +4,14 @@ import { flushSync } from "react-dom";
 import { useEffect, useState, useRef, useMemo } from "react";
 import {
   House, Pencil, Play, Pause, SkipBack, SkipForward, Volume2, Upload, Music,
-  Plus, X, ChevronDown, Image as ImageIcon, Search, Flame, Sparkles, Maximize2, Zap,
+  Plus, X, ChevronDown, Image as ImageIcon, Search, Sparkles,
   Radio, Heart, List, Grid, ArrowDownUp, Orbit, Library, AudioLines, Check,
-  BarChart3, RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic, Sliders, Activity,
+  RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic,
   ArrowUp, ArrowDown, Trash2, User as UserIcon, LogOut,
 } from "lucide-react";
 import PlaybackTime from '@/components/PlaybackTime';
 import { resolveMedia } from '@/lib/private-media';
+import { deleteSong, removeUnusedSongMedia } from '@/lib/delete-song';
 import SongSearch from '@/components/SongSearch';
 import { apifyConnection } from '@/lib/apify-connection';
 import { matchesSong } from '@/lib/song-search';
@@ -32,16 +33,6 @@ const filters = {
   Synthwave: (s: Song) => /synth|cyber/i.test([s.genre, s.album, s.title].join(' ')),
   Unreleased: (s: Song) => /unreleased|vault/i.test([s.album, s.title].join(' ')),
 };
-
-function isMobilePlaybackDevice(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  return (
-    window.matchMedia('(pointer: coarse)').matches ||
-    window.matchMedia('(any-pointer: coarse)').matches ||
-    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  );
-}
 
 function ensurePlaybackAudioSession(): void {
   if (typeof navigator === 'undefined') return;
@@ -73,7 +64,6 @@ export default function Home() {
   const [currentSong, setCurrentSong] = useState<Song | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isVisualizerOpen, setIsVisualizerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [searchOpen, setSearchOpen] = useState(false);
   const [day, setDay] = useState('');
@@ -128,32 +118,17 @@ export default function Home() {
   const [selection, setSelection] = useState<string[]>([]);
   const [playlistQuery, setPlaylistQuery] = useState('');
 
-  // Visualizer Studio Tabs & Canvas Engine State
-  const [visualizerTab, setVisualizerTab] = useState<'canvas' | 'eq'>('canvas');
-  const [canvasMode, setCanvasMode] = useState<'circular'>('circular');
-
-  // Web Audio API & DSP Equalizer / Speed State
-  const [eqGains, setEqGains] = useState<number[]>([0, 0, 0, 0, 0]);
-  const [activeEqPreset, setActiveEqPreset] = useState<string>('flat');
-  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
-  const [isSlowedAndReverb, setIsSlowedAndReverb] = useState(false);
-  const [isNightcore, setIsNightcore] = useState(false);
-  const [isBassBoost, setIsBassBoost] = useState(false);
-
-  // Audio & Web Audio Refs
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
-  const analyserNodeRef = useRef<AnalyserNode | null>(null);
-  const eqNodesRef = useRef<BiquadFilterNode[]>([]);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const animationFrameRef = useRef<number | null>(null);
   const prevSongRef = useRef<() => void>(() => {});
   const nextSongRef = useRef<() => void>(() => {});
   const lastPositionSyncRef = useRef<number>(0);
-  const [enableWebAudio, setEnableWebAudio] = useState(false);
 
   const libraryVersion = useRef(0);
+  const accountRef = useRef<string | null>(null);
+  const deletedSongs = useRef(new Set<string>());
+  const [songToDelete, setSongToDelete] = useState<Song | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const contentRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState('');
@@ -175,6 +150,7 @@ export default function Home() {
   const apifyConnected = activeApifyAccount?.connected === true;
 
   const syncUser = (nextUser: any | null) => {
+    accountRef.current = nextUser?.id ?? null;
     setUser((prev: any) => {
       if (prev?.id === nextUser?.id && prev?.email === nextUser?.email) {
         return prev;
@@ -185,22 +161,6 @@ export default function Home() {
 
   useEffect(() => {
     ensurePlaybackAudioSession();
-    setEnableWebAudio(!isMobilePlaybackDevice());
-  }, []);
-
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        audioContextRef.current?.state === 'suspended' &&
-        audioRef.current &&
-        !audioRef.current.paused
-      ) {
-        audioContextRef.current.resume().catch(() => undefined);
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, []);
 
   // Restore only a real Supabase session. Signed-out visitors remain signed out.
@@ -229,6 +189,10 @@ export default function Home() {
   useEffect(() => {
     if (!authReady) return;
     setYoutKey('');
+    deletedSongs.current.clear();
+    setSongToDelete(null);
+    setDeleting(false);
+    setDeleteError('');
     if (audioRef.current?.hasAttribute('src')) {
       audioRef.current.pause();
       audioRef.current.removeAttribute('src');
@@ -304,7 +268,7 @@ export default function Home() {
       if (error) throw error;
 
       if (data?.user) {
-        setUser(data.user);
+        syncUser(data.user);
         setIsAuthModalOpen(false);
       }
     } catch (err: any) {
@@ -330,7 +294,7 @@ export default function Home() {
       });
       if (error) throw error;
       if (data.session?.user) {
-        setUser(data.session.user);
+        syncUser(data.session.user);
         setIsAuthModalOpen(false);
       } else {
         setAuthMode('signin');
@@ -345,7 +309,7 @@ export default function Home() {
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
-    setUser(null);
+    syncUser(null);
     setSongs([]);
     setCurrentSong(null);
     setQueue([]);
@@ -404,192 +368,6 @@ export default function Home() {
     setIsPlaylistModalOpen(false);
     switchLibrary('my-library', updated.id);
   }
-
-  // Web Audio API Setup
-  const initWebAudio = () => {
-    if (audioContextRef.current || !audioRef.current) return;
-    // iOS and Android may suspend Web Audio when the screen locks. Keep the
-    // native media pipeline on touch-first phones so playback can continue.
-    if (isMobilePlaybackDevice()) return;
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      const ctx = new AudioCtx();
-      audioContextRef.current = ctx;
-
-      const source = ctx.createMediaElementSource(audioRef.current);
-      sourceNodeRef.current = source;
-
-      // 5 EQ Frequency Filters
-      const freqs = [60, 250, 1000, 4000, 12000];
-      const types: BiquadFilterType[] = ['lowshelf', 'peaking', 'peaking', 'peaking', 'highshelf'];
-
-      const eqNodes = freqs.map((freq, i) => {
-        const filter = ctx.createBiquadFilter();
-        filter.type = types[i];
-        filter.frequency.value = freq;
-        filter.gain.value = eqGains[i] || 0;
-        return filter;
-      });
-      eqNodesRef.current = eqNodes;
-
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.85;
-      analyserNodeRef.current = analyser;
-
-      // Connect Node Chain
-      let lastNode: AudioNode = source;
-      eqNodes.forEach(filter => {
-        lastNode.connect(filter);
-        lastNode = filter;
-      });
-      lastNode.connect(analyser);
-      analyser.connect(ctx.destination);
-    } catch (err) {
-      console.warn("Web Audio API node connection notice:", err);
-    }
-  };
-
-  // Keep regular playback on the native media element so mobile operating
-  // systems can continue it while Apollo is backgrounded or the screen locks.
-  // The Web Audio graph is only needed while the sound studio is in use.
-  useEffect(() => {
-    if (!isVisualizerOpen) return;
-    initWebAudio();
-    if (audioContextRef.current?.state === 'suspended' && !audioRef.current?.paused) {
-      audioContextRef.current.resume().catch(() => undefined);
-    }
-  }, [isVisualizerOpen]);
-
-  // Sync EQ Gains to Audio Nodes
-  useEffect(() => {
-    if (eqNodesRef.current.length > 0) {
-      eqGains.forEach((g, idx) => {
-        if (eqNodesRef.current[idx]) {
-          eqNodesRef.current[idx].gain.value = isBassBoost && idx === 0 ? g + 12 : g;
-        }
-      });
-    }
-  }, [eqGains, isBassBoost]);
-
-  // Sync Playback Speed
-  useEffect(() => {
-    if (audioRef.current) {
-      const speed = isNightcore ? 1.25 : playbackSpeed;
-      audioRef.current.defaultPlaybackRate = speed;
-      audioRef.current.playbackRate = speed;
-    }
-  }, [playbackSpeed, isNightcore]);
-
-  const applyEqPreset = (presetKey: string) => {
-    setActiveEqPreset(presetKey);
-    if (presetKey === 'flat') {
-      setEqGains([0, 0, 0, 0, 0]);
-      setIsSlowedAndReverb(false);
-      setIsNightcore(false);
-      setIsBassBoost(false);
-      setPlaybackSpeed(1.0);
-    } else if (presetKey === 'bass-boost') {
-      setEqGains([8, 5, 1, 0, 2]);
-      setIsBassBoost(true);
-    } else if (presetKey === 'cyber-club') {
-      setEqGains([6, 3, -2, 4, 7]);
-    } else if (presetKey === 'vocal') {
-      setEqGains([-3, 2, 6, 4, 1]);
-    } else if (presetKey === 'slowed-reverb') {
-      setEqGains([7, 4, 2, -1, 4]);
-      setIsSlowedAndReverb(true);
-      setPlaybackSpeed(0.8);
-    }
-  };
-
-  useEffect(() => {
-    if (!isVisualizerOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsVisualizerOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isVisualizerOpen]);
-
-  // Match the drawing buffer to the displayed size so the spectrum stays circular
-  // and text remains sharp at every viewport size and pixel density.
-  useEffect(() => {
-    if (!isVisualizerOpen || visualizerTab !== 'canvas' || !canvasRef.current) return;
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    let running = true;
-    let width = 0;
-    let height = 0;
-    const data = new Uint8Array(128);
-    const resize = () => {
-      const bounds = canvas.getBoundingClientRect();
-      width = bounds.width;
-      height = bounds.height;
-      const scale = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(width * scale);
-      canvas.height = Math.round(height * scale);
-      ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      if (!animate) render();
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const animate = !reduceMotion && isPlaying && !!analyserNodeRef.current;
-    const render = () => {
-      if (!running) return;
-      ctx.clearRect(0, 0, width, height);
-      const centerX = width / 2;
-      const centerY = height / 2;
-      const size = Math.min(width, height);
-      const radius = size * 0.25;
-      const analyser = analyserNodeRef.current;
-      if (analyser && isPlaying) analyser.getByteFrequencyData(data);
-      else data.fill(0);
-
-      ctx.strokeStyle = '#ff806918';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(centerX, centerY, radius - 10, 0, Math.PI * 2);
-      ctx.stroke();
-      const bars = 80;
-      for (let i = 0; i < bars; i++) {
-        const angle = (i / bars) * Math.PI * 2 - Math.PI / 2;
-        const value = data[Math.floor(i * data.length / bars)] / 255;
-        const length = 5 + value * size * 0.15;
-        ctx.strokeStyle = i % 3 === 0 ? '#ffac93' : '#ad9bff';
-        ctx.lineWidth = size < 280 ? 2 : 3;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(centerX + Math.cos(angle) * radius, centerY + Math.sin(angle) * radius);
-        ctx.lineTo(centerX + Math.cos(angle) * (radius + length), centerY + Math.sin(angle) * (radius + length));
-        ctx.stroke();
-      }
-
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const fitText = (text: string, y: number, fontSize: number, color: string, weight: number) => {
-        ctx.font = `${weight} ${fontSize}px Arial, sans-serif`;
-        let fitted = text;
-        const maxWidth = radius * 1.65;
-        while (fitted.length > 1 && ctx.measureText(fitted).width > maxWidth) fitted = fitted.slice(0, -1);
-        if (fitted !== text) fitted = fitted.slice(0, -1) + '…';
-        ctx.fillStyle = color;
-        ctx.fillText(fitted, centerX, y, maxWidth);
-      };
-      fitText(currentSong?.title || 'Your listening room', centerY - 10, Math.max(12, size * 0.043), '#faf7fa', 600);
-      fitText(currentSong?.artist || 'Pick a track to begin', centerY + 15, Math.max(10, size * 0.031), '#bab4c9', 400);
-      if (animate) animationFrameRef.current = requestAnimationFrame(render);
-    };
-    resize();
-    if (animate) render();
-    return () => {
-      running = false;
-      observer.disconnect();
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-    };
-  }, [isVisualizerOpen, visualizerTab, isPlaying, currentSong]);
 
   // Sync only a track ID and transport state. Look up media on this device so
   // signed URLs, metadata and account details stay out of broadcast messages.
@@ -733,9 +511,10 @@ export default function Home() {
           return result.data;
         });
         if (libraryVersion.current !== version) return;
-        setSongs(privateSongs);
+        const availableSongs = privateSongs.filter(song => !deletedSongs.current.has(song.id));
+        setSongs(availableSongs);
         setLoadedLibrary(userId);
-        const likedIds = privateSongs.filter((s: Song) => s.is_liked).map((s: Song) => s.id);
+        const likedIds = availableSongs.filter((s: Song) => s.is_liked).map((s: Song) => s.id);
         setLikedSongIds(likedIds);
       }
     } catch (e) {
@@ -746,6 +525,63 @@ export default function Home() {
       setLibraryError(e instanceof Error ? e.message : 'Your library could not be loaded.');
     }
   };
+
+  async function confirmDeleteSong() {
+    if (!songToDelete || !userId || songToDelete.user_id !== userId || deleting) return;
+    const id = songToDelete.id;
+    setDeleting(true);
+    setDeleteError('');
+
+    let removed: Awaited<ReturnType<typeof deleteSong>>;
+    try {
+      removed = await deleteSong(id, userId);
+    } catch (error) {
+      console.error('Song deletion failed', error);
+      if (accountRef.current === userId) {
+        setDeleteError('Couldn’t delete this song. Try again.');
+        setDeleting(false);
+      }
+      return;
+    }
+
+    if (accountRef.current !== userId) return;
+    deletedSongs.current.add(id);
+    setSongs(tracks => tracks.filter(track => track.id !== id));
+    setLikedSongIds(ids => ids.filter(songId => songId !== id));
+    setQueue(tracks => tracks.filter(track => track.id !== id));
+    setPlayOrder(ids => ids.filter(songId => songId !== id));
+    if (playlists.some(playlist => playlist.songIds.includes(id))) {
+      savePlaylists(playlists.map(playlist => ({
+        ...playlist,
+        songIds: playlist.songIds.filter(songId => songId !== id),
+      })));
+    }
+    setSongToDelete(null);
+    setDeleting(false);
+    setNotice('Song deleted.');
+
+    if (removed) {
+      void removeUnusedSongMedia(removed, userId).catch(error => {
+        console.error('Unused song media could not be removed', error);
+        if (accountRef.current === userId) {
+          setNotice('Song removed from your library. Some stored files could not be cleared.');
+        }
+      });
+    }
+  }
+
+  useEffect(() => {
+    if (!currentSong || !deletedSongs.current.has(currentSong.id)) return;
+    const player = audioRef.current;
+    if (player) {
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+    }
+    setCurrentSong(null);
+    setIsPlaying(false);
+    setIsMobilePlayerExpanded(false);
+  }, [songs, currentSong]);
 
   const toggleLike = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -788,9 +624,6 @@ export default function Home() {
     }
 
     ensurePlaybackAudioSession();
-    if (audioContextRef.current?.state === 'suspended') {
-      audioContextRef.current.resume().catch(() => undefined);
-    }
 
     setCurrentSong(song);
 
@@ -823,9 +656,6 @@ export default function Home() {
   const togglePlay = () => {
     if (!audioRef.current || !currentSong) return;
     ensurePlaybackAudioSession();
-    if (audioContextRef.current?.state === 'suspended') {
-      audioContextRef.current.resume().catch(() => undefined);
-    }
     if (!audioRef.current.paused) {
       audioRef.current.pause();
     } else {
@@ -942,45 +772,49 @@ export default function Home() {
   };
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'mediaSession' in navigator && currentSong) {
-      try {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: currentSong.title,
-          artist: currentSong.artist,
-          album: currentSong.album || "Apollo 999",
-          artwork: [
-            { src: cover(currentSong) }
-          ]
-        });
-      } catch (err) {
-        console.warn("MediaSession metadata error", err);
+    if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
+    if (!currentSong) {
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = 'none';
+      for (const action of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto'] as const) {
+        safeSetActionHandler(action, null);
       }
-
-      safeSetActionHandler('play', () => {
-        ensurePlaybackAudioSession();
-        if (audioContextRef.current?.state === 'suspended') {
-          audioContextRef.current.resume().catch(() => undefined);
-        }
-        audioRef.current?.play().catch(() => setIsPlaying(false));
-      });
-      safeSetActionHandler('pause', () => {
-        audioRef.current?.pause();
-      });
-      safeSetActionHandler('previoustrack', () => prevSongRef.current());
-      safeSetActionHandler('nexttrack', () => nextSongRef.current());
-      safeSetActionHandler('seekto', (details) => {
-        if (!audioRef.current || details.seekTime == null) return;
-        if (details.fastSeek && 'fastSeek' in audioRef.current) {
-          audioRef.current.fastSeek(details.seekTime);
-        } else {
-          audioRef.current.currentTime = details.seekTime;
-        }
-        syncMediaPositionState();
-      });
-      safeSetActionHandler('seekbackward', null);
-      safeSetActionHandler('seekforward', null);
-      safeSetActionHandler('stop', null);
+      return;
     }
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentSong.title,
+        artist: currentSong.artist,
+        album: currentSong.album || "Apollo 999",
+        artwork: [
+          { src: cover(currentSong) }
+        ]
+      });
+    } catch (err) {
+      console.warn("MediaSession metadata error", err);
+    }
+
+    safeSetActionHandler('play', () => {
+      ensurePlaybackAudioSession();
+      audioRef.current?.play().catch(() => setIsPlaying(false));
+    });
+    safeSetActionHandler('pause', () => {
+      audioRef.current?.pause();
+    });
+    safeSetActionHandler('previoustrack', () => prevSongRef.current());
+    safeSetActionHandler('nexttrack', () => nextSongRef.current());
+    safeSetActionHandler('seekto', (details) => {
+      if (!audioRef.current || details.seekTime == null) return;
+      if (details.fastSeek && 'fastSeek' in audioRef.current) {
+        audioRef.current.fastSeek(details.seekTime);
+      } else {
+        audioRef.current.currentTime = details.seekTime;
+      }
+      syncMediaPositionState();
+    });
+    safeSetActionHandler('seekbackward', null);
+    safeSetActionHandler('seekforward', null);
+    safeSetActionHandler('stop', null);
   }, [
     currentSong?.id,
     currentSong?.title,
@@ -991,12 +825,12 @@ export default function Home() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (songToDelete) return;
       if (e.key === 'Escape') {
         if (isMobilePlayerExpanded) return;
         if (isModalOpen) { setIsModalOpen(false); setDroppedFiles([]); return; }
         if (isPlaylistModalOpen) { setIsPlaylistModalOpen(false); return; }
         if (isQueueOpen) setIsQueueOpen(false);
-        else if (isVisualizerOpen) setIsVisualizerOpen(false);
         else if (isAuthModalOpen) setIsAuthModalOpen(false);
         return;
       }
@@ -1018,7 +852,7 @@ export default function Home() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentSong, isPlaying, playingList, isShuffle, queue, isMobilePlayerExpanded, isQueueOpen, isVisualizerOpen, isAuthModalOpen, isModalOpen, isPlaylistModalOpen]);
+  }, [currentSong, isPlaying, playingList, isShuffle, queue, isMobilePlayerExpanded, isQueueOpen, isAuthModalOpen, isModalOpen, isPlaylistModalOpen, songToDelete]);
 
   const handleTimeUpdate = () => {
     if (audioRef.current) {
@@ -1030,9 +864,6 @@ export default function Home() {
 
   const handleAudioPlay = () => {
     ensurePlaybackAudioSession();
-    if (audioContextRef.current?.state === 'suspended') {
-      audioContextRef.current.resume().catch(() => undefined);
-    }
     setIsPlaying(true);
     broadcastPlaybackState(true);
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
@@ -1154,7 +985,6 @@ export default function Home() {
       onClick={() => switchLibrary('my-library')}><Library/>Library</button>
     <button aria-current={!searchOpen && !searching && activeTab === 'favorites' ? 'page' : undefined}
       onClick={() => switchLibrary('favorites')}><Heart/>Favorites</button>
-    <button onClick={() => setIsVisualizerOpen(true)}><AudioLines/>Studio</button>
   </>;
 
   return (
@@ -1214,7 +1044,7 @@ export default function Home() {
             onQueue={addToQueue} onLibrary={() => {setSortBy('newest'); switchLibrary('my-library');}}
             onPlaylist={id => switchLibrary('my-library', id)} onNewPlaylist={() => openPlaylist()}
             onViewMix={() => switchLibrary('mix')} onFavorites={() => switchLibrary('favorites')}
-            onSignIn={showAccount} onAdd={openUpload} onSearch={focusSearch} onStudio={() => setIsVisualizerOpen(true)}
+            onSignIn={showAccount} onAdd={openUpload} onSearch={focusSearch}
           /> : <section id="music-library">
             {!searching && <>
               <div className={ui.collection}>
@@ -1316,6 +1146,12 @@ export default function Home() {
                     <button aria-pressed={liked} aria-label={liked ? 'Remove from favorites' : 'Add to favorites'}
                       title={liked ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleLike(song.id)}>
                       <Heart size={18} fill={liked ? 'currentColor' : 'none'}/>
+                    </button>
+                    <button aria-label={'Delete ' + song.title} title="Delete song" onClick={() => {
+                      setDeleteError('');
+                      setSongToDelete(song);
+                    }}>
+                      <Trash2 size={17} />
                     </button>
                   </div>;
                 })}
@@ -1450,9 +1286,6 @@ export default function Home() {
                 </div>
               </div>
 
-              <button className={styles.btnControlIcon} onClick={() => setIsVisualizerOpen(true)} title="Visualizer Studio">
-                <Maximize2 size={18} style={{ color: 'var(--neon-pink)' }} />
-              </button>
             </div>
           </div>
 
@@ -1531,13 +1364,6 @@ export default function Home() {
                 </div>
 
                 <div className={styles.mobileSheetToolsRow}>
-                  <button 
-                    className="btn-cyber-outline" 
-                    style={{ flex: 1, fontSize: '0.8rem', padding: '0.55rem' }} 
-                    onClick={() => { setIsMobilePlayerExpanded(false); setIsVisualizerOpen(true); }}
-                  >
-                    <BarChart3 size={16} style={{ color: 'var(--neon-cyan)' }} /> Studio
-                  </button>
                   <button 
                     className="btn-cyber-outline" 
                     style={{ flex: 1, fontSize: '0.8rem', padding: '0.55rem' }} 
@@ -1722,191 +1548,26 @@ export default function Home() {
         </div>
       )}
 
-      {/* Visualizer Studio Overlay */}
-      {isVisualizerOpen && (
-        <div className={styles.visualizerOverlay} role="dialog" aria-modal="true" aria-labelledby="studio-title">
-          <div className={styles.visualizerHeader}>
-            <div className={styles.studioHeadingGroup}>
-              <div className={styles.studioHeading}><span>THE LISTENING ROOM</span><h2 id="studio-title">Sound studio</h2></div>
-              
-              {/* Studio Tabs */}
-              <div className={styles.modePills}>
-                <button 
-                  className={`${styles.modePill} ${visualizerTab === 'canvas' ? styles.modePillActive : ''}`}
-                  aria-pressed={visualizerTab === 'canvas'}
-                  onClick={() => setVisualizerTab('canvas')}
-                >
-                  <Activity size={15} /> {enableWebAudio ? "Visualizer" : "Artwork"}
-                </button>
-                <button 
-                  className={`${styles.modePill} ${visualizerTab === 'eq' ? styles.modePillActive : ''}`}
-                  aria-pressed={visualizerTab === 'eq'}
-                  onClick={() => setVisualizerTab('eq')}
-                >
-                  <Sliders size={15} /> {enableWebAudio ? "Equalizer & speed" : "Speed"}
-                </button>
-              </div>
-            </div>
-
-            <button className="btn-cyber-outline" onClick={() => setIsVisualizerOpen(false)}>
-              <X size={20} /> Close Studio
-            </button>
+      {songToDelete && (
+        <dialog className={ui.deleteDialog} aria-labelledby="delete-song-title"
+          aria-describedby="delete-song-description"
+          ref={node => { if (node && !node.open) node.showModal(); }}
+          onCancel={event => {
+            event.preventDefault();
+            if (!deleting) setSongToDelete(null);
+          }}>
+          <h2 id="delete-song-title">Delete song?</h2>
+          <p id="delete-song-description">
+            <strong>{songToDelete.title}</strong> will be permanently removed from your Apollo library.
+          </p>
+          {deleteError && <p className={ui.deleteError} role="alert">{deleteError}</p>}
+          <div className={ui.deleteActions}>
+            <button type="button" className="btn-cyber-outline" autoFocus disabled={deleting}
+              onClick={() => setSongToDelete(null)}>Cancel</button>
+            <button type="button" className={ui.deleteButton} disabled={deleting}
+              onClick={() => void confirmDeleteSong()}>{deleting ? 'Deleting…' : 'Delete song'}</button>
           </div>
-
-          <div className={styles.visualizerBody}>
-            {visualizerTab === 'canvas' && !enableWebAudio && (
-              <div className={styles.studioArt}>
-                {currentSong ? <>
-                  <img {...trackArt(currentSong)} alt="" />
-                  <h3>{currentSong.title}</h3>
-                  <p>{currentSong.artist}</p>
-                  <PlaybackTime audio={audioRef} mode="full" />
-                </> : <>
-                  <img src="/sleeve-0.webp" alt="" />
-                  <button className="btn-neon" onClick={() => { setIsVisualizerOpen(false); switchLibrary('my-library'); }}>Choose a track</button>
-                </>}
-              </div>
-            )}
-            {visualizerTab === 'canvas' && enableWebAudio && (
-              <>
-                {/* Canvas Render Window */}
-                <div className={styles.canvasContainer}>
-                  <span className={styles.canvasCaption}>{isPlaying ? "LIVE SPECTRUM" : "READY WHEN YOU ARE"}</span>
-                  <canvas 
-                    ref={canvasRef} 
-                    width={800} 
-                    height={260} 
-                    className={styles.visualizerCanvas}
-                  />
-                </div>
-              </>
-            )}
-
-            {visualizerTab === 'eq' && (
-              <div className={styles.eqPanel}>
-                {enableWebAudio ? <>
-                <div className={styles.eqPanelHeader}>
-                  <div>
-                    <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff' }}>5-Band Graphic Equalizer</h3>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Adjust bass, mids and treble or choose a preset.</p>
-                  </div>
-
-                  <button 
-                    className={`${styles.slowedToggleBtn} ${isSlowedAndReverb ? styles.slowedToggleBtnActive : ''}`}
-                    onClick={() => {
-                      if (isSlowedAndReverb) {
-                        applyEqPreset('flat');
-                      } else {
-                        applyEqPreset('slowed-reverb');
-                      }
-                    }}
-                  >
-                    <Flame size={16} /> Slowed + bass
-                  </button>
-                </div>
-
-                {/* EQ Presets */}
-                <div className={styles.eqPresetsRow}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)' }}>PRESETS:</span>
-                  <button className={`${styles.presetChip} ${activeEqPreset === 'flat' ? styles.presetChipActive : ''}`} onClick={() => applyEqPreset('flat')}>Flat</button>
-                  <button className={`${styles.presetChip} ${activeEqPreset === 'bass-boost' ? styles.presetChipActive : ''}`} onClick={() => applyEqPreset('bass-boost')}>Bass Boost</button>
-                  <button className={`${styles.presetChip} ${activeEqPreset === 'cyber-club' ? styles.presetChipActive : ''}`} onClick={() => applyEqPreset('cyber-club')}>Cyber Club</button>
-                  <button className={`${styles.presetChip} ${activeEqPreset === 'vocal' ? styles.presetChipActive : ''}`} onClick={() => applyEqPreset('vocal')}>Vocal Polish</button>
-                </div>
-
-                {/* 5-Band Sliders Grid */}
-                <div className={styles.eqSlidersGrid}>
-                  {['60Hz', '250Hz', '1kHz', '4kHz', '12kHz'].map((label, i) => (
-                    <div key={label} className={styles.eqCol}>
-                      <span className={styles.eqVal}>{eqGains[i] > 0 ? `+${eqGains[i]}` : eqGains[i]}dB</span>
-                      <input 
-                        type="range"
-                        aria-label={`${label} gain`}
-                        min="-12" 
-                        max="12" 
-                        step="1"
-                        value={eqGains[i]} 
-                        onChange={(e) => {
-                          const val = parseFloat(e.target.value);
-                          setEqGains(prev => {
-                            const updated = [...prev];
-                            updated[i] = val;
-                            return updated;
-                          });
-                          setActiveEqPreset('custom');
-                        }}
-                        className={styles.eqSliderVertical} 
-                      />
-                      <span className={styles.eqLabel}>{label}</span>
-                    </div>
-                  ))}
-                </div>
-
-                </> : <h3>Playback speed</h3>}
-                {/* Speed & Pitch Control */}
-                <div className={styles.studioEffects}>
-                  {enableWebAudio && <div className={styles.studioQuickEffects}>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Quick Effects:</span>
-                    <button 
-                      className={isNightcore ? "btn-neon" : "btn-cyber-outline"} 
-                      onClick={() => setIsNightcore(!isNightcore)} 
-                      style={{ fontSize: '0.75rem', padding: '0.35rem 0.75rem' }}
-                    >
-                      <Zap size={14} /> Nightcore (1.25x)
-                    </button>
-                    <button 
-                      className={isBassBoost ? "btn-neon" : "btn-cyber-outline"} 
-                      onClick={() => setIsBassBoost(!isBassBoost)} 
-                      style={{ fontSize: '0.75rem', padding: '0.35rem 0.75rem' }}
-                    >
-                      <Radio size={14} /> Mega Bass Boost
-                    </button>
-                  </div>}
-
-                  <div className={styles.modePills}>
-                    {[0.8, 1.0, 1.25, 1.5].map(speed => (
-                      <button 
-                        key={speed} 
-                        className={`${styles.modePill} ${playbackSpeed === speed && !isNightcore ? styles.modePillActive : ''}`}
-                        onClick={() => { setIsNightcore(false); setPlaybackSpeed(speed); }}
-                      >
-                        {`${speed}x`}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-
-
-            {currentSong && (
-              <div className={styles.studioTransport}>
-                <button 
-                  className={styles.btnControlIcon} 
-                  onClick={() => setIsShuffle(!isShuffle)}
-                  style={{ color: isShuffle ? 'var(--neon-cyan)' : 'var(--text-muted)' }}
-                >
-                  <Shuffle size={20} />
-                </button>
-                <button className={styles.btnControlIcon} onClick={skipBackward10}><RotateCcw size={22} /></button>
-                <button className={styles.btnControlIcon} onClick={prevSong}><SkipBack size={26} /></button>
-                <button className={styles.btnPlayMain} style={{ width: '64px', height: '64px' }} onClick={togglePlay}>
-                  {isPlaying ? <Pause size={28} fill="black" /> : <Play size={28} fill="black" style={{ marginLeft: '3px' }} />}
-                </button>
-                <button className={styles.btnControlIcon} onClick={nextSong}><SkipForward size={26} /></button>
-                <button className={styles.btnControlIcon} onClick={skipForward10}><RotateCw size={22} /></button>
-                <button 
-                  className={styles.btnControlIcon} 
-                  onClick={toggleRepeatMode}
-                  style={{ color: repeatMode !== 'off' ? 'var(--neon-pink)' : 'var(--text-muted)' }}
-                >
-                  {repeatMode === 'track' ? <Repeat1 size={20} /> : <Repeat size={20} />}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        </dialog>
       )}
 
       {isPlaylistModalOpen && (
@@ -1962,14 +1623,13 @@ export default function Home() {
         ref={audioRef}
         preload="auto"
         playsInline
-        crossOrigin={enableWebAudio ? "anonymous" : undefined}
         onPlay={handleAudioPlay}
         onPause={handleAudioPause}
         onLoadedMetadata={syncMediaPositionState}
         onSeeked={syncMediaPositionState}
         onRateChange={syncMediaPositionState}
         onTimeUpdate={handleTimeUpdate}
-        onError={() => setNotice('Playback failed. Try another track or refresh.')}
+        onError={() => { if (audioRef.current?.hasAttribute('src')) setNotice('Playback failed. Try another track or refresh.'); }}
         onEnded={handleSongEnd}
       />
     </>

@@ -1,7 +1,7 @@
 {
   "name": "Apollo",
   "short_name": "Apollo",
-  "description": "Your private music library and audio studio.",
+  "description": "Your private music library and player.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

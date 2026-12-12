@@ -13,7 +13,7 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 | Home | Play or shuffle **Daily Mix**, a daily selection of up to 25 playable tracks from your library. Tap the list beside Shuffle to see its tracks. |
 | Recently added | Swipe through your newest 12 covers, tap one to play, or choose **See all** to open Library. Tracks without covers use abstract placeholders. |
 | On repeat | Play or queue up to five of your most-played songs. This section appears after you start playing music. |
-| Library | Switch between list and grid, filter your collection, or sort by date, title, artist or play count. |
+| Library | Switch between list and grid, filter or sort your collection, and use the trash icon to delete a song. |
 | Favorites | Tap a heart beside a track or in the player to save or remove a favorite. |
 | Playlists | Choose **New playlist** in Home or Library. Give it a name, select tracks and save. Open a playlist and tap **Edit** to rename it or change the selection. |
 | Profile | Tap your initial or the person icon at the top right to sign in, register, sign out or switch Party Sync on and off. |
@@ -36,7 +36,6 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 
 - Tap a track or cover to play or pause. Tap the mini-player artwork or title to open **Now Playing**. Drag the timeline to seek. Shuffle changes the order. Repeat cycles through off, all and one track.
 - **Play all** follows the current collection and sort order. Tap the plus beside a track to add it to the queue. Open the list icon at the top to play, move, remove or clear queued tracks. The queue takes priority over normal playback.
-- **Studio** offers playback speeds of 0.8×, 1×, 1.25× and 1.5×. Touch devices use native audio for background playback. Compatible desktop browsers also offer a live spectrum, a five-band equalizer, presets and bass controls.
 - **Party Sync** is an optional playback control for devices signed into the same account. Turn it on at both ends. Playback starts and pauses can carry the track and position across devices. A browser may require a tap before audio can start.
 - On desktop, when focus is outside a control, Space plays or pauses, the arrow keys seek ten seconds and Shift plus an arrow skips tracks. On supported devices, lock-screen media controls can also control playback.
 

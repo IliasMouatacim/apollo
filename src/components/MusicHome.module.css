@@ -87,10 +87,9 @@
 .collections button > svg { color: #969aa8; }
 .heart, .icon { display: grid; place-items: center; background-image: linear-gradient(140deg,#ffffff22,#0003); }
 .heart { background: linear-gradient(135deg,#673ed7,#da92c1); }
-.explore { display: grid; grid-template-columns: repeat(3,1fr); gap: 18px; }
+.explore { display: grid; grid-template-columns: repeat(2,1fr); gap: 18px; }
 .explore button { display: flex; align-items: center; text-align: left; gap: 14px; font-size: 21px; font-weight: 600; letter-spacing: -.04em; border-radius: 20px; padding: 28px; min-height: clamp(132px,12vw,208px); background: radial-gradient(ellipse at 100% 100%, #57478b, #211d3a 65%); border: 1px solid #ffffff20; }
 .explore button:nth-child(2) { background: radial-gradient(ellipse at 100% 100%, #32577a, #122537 65%); }
-.explore button:last-child { background: radial-gradient(ellipse at 100% 100%, #664662, #302238 65%); }
 .explore button svg:last-child { margin-left: auto; width: 19px; }
 .loading { background: #ffffff0c; width: 4em; height: 1em; border-radius: 16px; }
 .placeholder { background: #ffffff05; margin-top: 40px; width: 100%; height: 160px; border-radius: 20px; }

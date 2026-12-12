@@ -25,7 +25,6 @@ type HomeProps = {
   onSignIn: () => void;
   onAdd: () => void;
   onSearch: () => void;
-  onStudio: () => void;
 };
 
 function count(size: number) {
@@ -76,7 +75,6 @@ export default function MusicHome(props: HomeProps) {
         <div className={ui.explore}>
           <button onClick={props.onSearch}><Search/>Find a song<ArrowUpRight/></button>
           <button onClick={props.onAdd}><Upload/>Add music<ArrowUpRight/></button>
-          <button onClick={props.onStudio}><AudioLines/>Sound studio<ArrowUpRight/></button>
         </div>
       </section>
     ) : <>
