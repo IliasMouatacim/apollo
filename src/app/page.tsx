@@ -38,6 +38,37 @@ type Playlist = {
 
 
 
+function isMobilePlaybackDevice(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  return (
+    window.matchMedia('(pointer: coarse)').matches ||
+    window.matchMedia('(any-pointer: coarse)').matches ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+function ensurePlaybackAudioSession(): void {
+  if (typeof navigator === 'undefined') return;
+  try {
+    const audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (audioSession && audioSession.type !== 'playback') {
+      audioSession.type = 'playback';
+    }
+  } catch {
+    // Ignore browsers that do not support or restrict AudioSession.
+  }
+}
+
+function safeSetActionHandler(action: MediaSessionAction, handler: MediaSessionActionHandler | null): void {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.setActionHandler(action, handler);
+  } catch {
+    // Ignore unsupported MediaSession actions on this platform.
+  }
+}
+
 export default function Home() {
   const [songs, setSongs] = useState<Song[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
@@ -103,6 +134,10 @@ export default function Home() {
   const eqNodesRef = useRef<BiquadFilterNode[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animationFrameRef = useRef<number | null>(null);
+  const prevSongRef = useRef<() => void>(() => {});
+  const nextSongRef = useRef<() => void>(() => {});
+  const lastPositionSyncRef = useRef<number>(0);
+  const [enableWebAudio, setEnableWebAudio] = useState(false);
 
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -110,15 +145,52 @@ export default function Home() {
   const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
   const [isDraggingOverPage, setIsDraggingOverPage] = useState(false);
 
+  const userId = user?.id ?? null;
+
+  const syncUser = (nextUser: any | null) => {
+    setUser((prev: any) => {
+      if (prev?.id === nextUser?.id && prev?.email === nextUser?.email) {
+        return prev;
+      }
+      return nextUser;
+    });
+  };
+
+  useEffect(() => {
+    ensurePlaybackAudioSession();
+    setEnableWebAudio(!isMobilePlaybackDevice());
+  }, []);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        audioContextRef.current?.state === 'suspended' &&
+        audioRef.current &&
+        !audioRef.current.paused
+      ) {
+        audioContextRef.current.resume().catch(() => undefined);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
+
   // Restore only a real Supabase session. Signed-out visitors remain signed out.
   useEffect(() => {
-    supabase.auth.getUser().then(({ data, error }) => {
-      setUser(error ? null : data.user ?? null);
+    supabase.auth.getSession().then(({ data }) => {
+      syncUser(data.session?.user ?? null);
+      setAuthReady(true);
+    }).catch(() => {
       setAuthReady(true);
     });
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        syncUser(null);
+      } else if (session?.user) {
+        syncUser(session.user);
+      }
       setAuthReady(true);
     });
 
@@ -129,14 +201,14 @@ export default function Home() {
 
   useEffect(() => {
     if (!authReady) return;
-    if (user) fetchSongs(user.id);
+    if (userId) fetchSongs(userId);
     else {
       setSongs([]);
       setLikedSongIds([]);
       setCurrentSong(null);
       setQueue([]);
     }
-  }, [user, authReady]);
+  }, [userId, authReady]);
 
   const requireAccount = (action: () => void) => {
     if (!user) {
@@ -214,12 +286,12 @@ export default function Home() {
 
   // Keep local playlists separated by account on shared browsers.
   useEffect(() => {
-    if (!authReady || !user) {
+    if (!authReady || !userId) {
       setPlaylists([]);
       return;
     }
     try {
-      const storageKey = `apollo_custom_playlists_${user.id}`;
+      const storageKey = `apollo_custom_playlists_${userId}`;
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         setPlaylists(JSON.parse(saved));
@@ -229,7 +301,7 @@ export default function Home() {
     } catch (e) {
       console.warn("Failed to read playlists from localStorage", e);
     }
-  }, [authReady, user]);
+  }, [authReady, userId]);
 
   const savePlaylists = (updated: Playlist[]) => {
     if (!user) return;
@@ -272,7 +344,7 @@ export default function Home() {
     if (audioContextRef.current || !audioRef.current) return;
     // iOS and Android may suspend Web Audio when the screen locks. Keep the
     // native media pipeline on touch-first phones so playback can continue.
-    if (window.matchMedia('(pointer: coarse)').matches) return;
+    if (isMobilePlaybackDevice()) return;
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       const ctx = new AudioCtx();
@@ -628,11 +700,16 @@ export default function Home() {
     }
   };
 
-  const playSong = async (song: Song) => {
-    if (!user || song.user_id !== user.id) return;
+  const playSong = (song: Song) => {
+    if (!user || song.user_id !== user.id || !song.url) return;
     if (currentSong?.id === song.id) {
       togglePlay();
       return;
+    }
+
+    ensurePlaybackAudioSession();
+    if (audioContextRef.current?.state === 'suspended') {
+      audioContextRef.current.resume().catch(() => undefined);
     }
 
     setCurrentSong(song);
@@ -642,26 +719,33 @@ export default function Home() {
       prev.map(s => s.id === song.id ? { ...s, plays: updatedPlays } : s)
     );
 
-    try {
-      await supabase.from('songs').update({ plays: updatedPlays }).eq('id', song.id).eq('user_id', user.id);
-    } catch (err) {
-      console.error("Failed to update play count in Supabase", err);
-    }
-
     if (audioRef.current) {
       audioRef.current.src = song.url;
-      audioRef.current.load();
-      try {
-        await audioRef.current.play();
-      } catch (err) {
-        setIsPlaying(false);
-        console.warn("Playback could not start", err);
+      const playPromise = audioRef.current.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err) => {
+          setIsPlaying(false);
+          console.warn("Playback could not start", err);
+        });
       }
     }
+
+    void supabase
+      .from('songs')
+      .update({ plays: updatedPlays })
+      .eq('id', song.id)
+      .eq('user_id', user.id)
+      .then(({ error }) => {
+        if (error) console.error("Failed to update play count in Supabase", error);
+      });
   };
 
   const togglePlay = () => {
     if (!audioRef.current || !currentSong) return;
+    ensurePlaybackAudioSession();
+    if (audioContextRef.current?.state === 'suspended') {
+      audioContextRef.current.resume().catch(() => undefined);
+    }
     if (!audioRef.current.paused) {
       audioRef.current.pause();
     } else {
@@ -735,6 +819,41 @@ export default function Home() {
     playSong(songs[prevIndex]);
   };
 
+  const handleSongEnd = () => {
+    if (repeatMode === 'track' && audioRef.current) {
+      audioRef.current.currentTime = 0;
+      audioRef.current.play().catch((err) => {
+        setIsPlaying(false);
+        console.warn("Track repeat playback could not restart", err);
+      });
+      return;
+    }
+    nextSong();
+  };
+
+  prevSongRef.current = prevSong;
+  nextSongRef.current = nextSong;
+
+  const syncMediaPositionState = () => {
+    if (!audioRef.current) return;
+    if (typeof window === 'undefined' || !('mediaSession' in navigator) || !('setPositionState' in navigator.mediaSession)) {
+      return;
+    }
+    const cur = audioRef.current.currentTime;
+    const dur = audioRef.current.duration;
+    if (!Number.isFinite(dur) || dur <= 0 || !Number.isFinite(cur) || cur < 0) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        playbackRate: audioRef.current.playbackRate || 1,
+        position: Math.min(cur, dur),
+      });
+      lastPositionSyncRef.current = Date.now();
+    } catch {
+      // Ignore browsers that reject position updates during track transitions.
+    }
+  };
+
   useEffect(() => {
     if (typeof window !== 'undefined' && 'mediaSession' in navigator && currentSong) {
       try {
@@ -746,38 +865,42 @@ export default function Home() {
             { src: currentSong.cover_url || "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=500&q=80", sizes: "512x512", type: "image/jpeg" }
           ]
         });
-
-        navigator.mediaSession.setActionHandler('play', () => {
-          audioRef.current?.play().catch(() => setIsPlaying(false));
-        });
-        navigator.mediaSession.setActionHandler('pause', () => {
-          audioRef.current?.pause();
-        });
-        navigator.mediaSession.setActionHandler('previoustrack', prevSong);
-        navigator.mediaSession.setActionHandler('nexttrack', nextSong);
-        navigator.mediaSession.setActionHandler('seekbackward', (details) => {
-          if (!audioRef.current) return;
-          audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - (details.seekOffset || 10));
-        });
-        navigator.mediaSession.setActionHandler('seekforward', (details) => {
-          if (!audioRef.current) return;
-          const target = audioRef.current.currentTime + (details.seekOffset || 10);
-          audioRef.current.currentTime = Math.min(audioRef.current.duration || target, target);
-        });
-        navigator.mediaSession.setActionHandler('seekto', (details) => {
-          if (!audioRef.current || details.seekTime == null) return;
-          audioRef.current.currentTime = details.seekTime;
-        });
-        navigator.mediaSession.setActionHandler('stop', () => {
-          if (!audioRef.current) return;
-          audioRef.current.pause();
-          audioRef.current.currentTime = 0;
-        });
       } catch (err) {
-        console.warn("MediaSession error", err);
+        console.warn("MediaSession metadata error", err);
       }
+
+      safeSetActionHandler('play', () => {
+        ensurePlaybackAudioSession();
+        if (audioContextRef.current?.state === 'suspended') {
+          audioContextRef.current.resume().catch(() => undefined);
+        }
+        audioRef.current?.play().catch(() => setIsPlaying(false));
+      });
+      safeSetActionHandler('pause', () => {
+        audioRef.current?.pause();
+      });
+      safeSetActionHandler('previoustrack', () => prevSongRef.current());
+      safeSetActionHandler('nexttrack', () => nextSongRef.current());
+      safeSetActionHandler('seekto', (details) => {
+        if (!audioRef.current || details.seekTime == null) return;
+        if (details.fastSeek && 'fastSeek' in audioRef.current) {
+          audioRef.current.fastSeek(details.seekTime);
+        } else {
+          audioRef.current.currentTime = details.seekTime;
+        }
+        syncMediaPositionState();
+      });
+      safeSetActionHandler('seekbackward', null);
+      safeSetActionHandler('seekforward', null);
+      safeSetActionHandler('stop', null);
     }
-  }, [currentSong, songs, isShuffle, repeatMode, queue]);
+  }, [
+    currentSong?.id,
+    currentSong?.title,
+    currentSong?.artist,
+    currentSong?.album,
+    currentSong?.cover_url,
+  ]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -808,30 +931,28 @@ export default function Home() {
       setProgress(cur);
       setDuration(dur);
 
-      if (typeof window !== 'undefined' && 'mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
-        try {
-          if (dur > 0 && !isNaN(cur)) {
-            navigator.mediaSession.setPositionState({
-              duration: dur,
-              playbackRate: audioRef.current.playbackRate || 1,
-              position: Math.min(cur, dur)
-            });
-          }
-        } catch (e) {}
+      if (Date.now() - lastPositionSyncRef.current >= 1000) {
+        syncMediaPositionState();
       }
     }
   };
 
   const handleAudioPlay = () => {
+    ensurePlaybackAudioSession();
+    if (audioContextRef.current?.state === 'suspended') {
+      audioContextRef.current.resume().catch(() => undefined);
+    }
     setIsPlaying(true);
     broadcastPlaybackState(true);
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+    syncMediaPositionState();
   };
 
   const handleAudioPause = () => {
     setIsPlaying(false);
     broadcastPlaybackState(false);
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+    syncMediaPositionState();
   };
 
   const handleProgressClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -2078,11 +2199,14 @@ export default function Home() {
         ref={audioRef}
         preload="auto"
         playsInline
+        crossOrigin={enableWebAudio ? "anonymous" : undefined}
         onPlay={handleAudioPlay}
         onPause={handleAudioPause}
+        onLoadedMetadata={syncMediaPositionState}
+        onSeeked={syncMediaPositionState}
+        onRateChange={syncMediaPositionState}
         onTimeUpdate={handleTimeUpdate}
-        onEnded={nextSong}
-        crossOrigin="anonymous"
+        onEnded={handleSongEnd}
       />
     </>
   );
