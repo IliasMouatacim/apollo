@@ -4,6 +4,23 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
 
+export async function convert(canonical: string, signal: AbortSignal) {
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) throw new Error('Sign in to import audio.');
+  const response = await fetch('/api/youtube', {
+    method: 'POST', signal: signal,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` },
+    body: JSON.stringify({ url: canonical }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || 'Import failed. Please try again.');
+  }
+  const blob = await response.blob();
+  const name = decodeURIComponent(response.headers.get('X-Apollo-Filename') || 'YouTube audio.mp3');
+  return new File([blob], name, { type: 'audio/mpeg' });
+}
+
 export default function YouTubeImport({ onImport, disabled }: { onImport: (file: File) => void; disabled: boolean }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -20,20 +37,8 @@ export default function YouTubeImport({ onImport, disabled }: { onImport: (file:
     setBusy(true);
     controller.current = new AbortController();
     try {
-      const { data } = await supabase.auth.getSession();
-      if (!data.session) throw new Error('Sign in to import audio.');
-      const response = await fetch('/api/youtube', {
-        method: 'POST', signal: controller.current.signal,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` },
-        body: JSON.stringify({ url: canonical }),
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.error || 'Import failed. Please try again.');
-      }
-      const blob = await response.blob();
-      const name = decodeURIComponent(response.headers.get('X-Apollo-Filename') || 'YouTube audio.mp3');
-      const file = new File([blob], name, { type: 'audio/mpeg' });
+      const file = await convert(canonical, controller.current.signal);
+      const name = file.name;
       setDownload({ url: URL.createObjectURL(file), name });
       onImport(file);
       setMessage('MP3 ready. Download it below, or review the track details and tap Add to Apollo Library.');

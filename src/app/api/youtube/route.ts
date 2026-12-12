@@ -7,6 +7,30 @@ import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
 import { forwardImport } from '@/lib/import-service';
 
+import { recordings } from '@/lib/song-search';
+
+import { setTimeout as delay } from 'node:timers/promises';
+
+let searching = false;
+async function search(query: string, signal: AbortSignal) {
+  // Let an earlier keystroke's search finish without spawning parallel processes.
+  for (let attempt = 0; searching && attempt < 20; attempt++) {
+    await delay(250, undefined, { signal });
+  }
+  if (searching) return error('Search is busy. Try again in a moment.', 429);
+  searching = true;
+  try {
+    const { stdout } = await run('yt-dlp', [
+      '--ignore-config', '--flat-playlist', '--dump-json', '--no-cache-dir',
+      '--socket-timeout', '8', '--extractor-retries', '1', '--',
+      'ytsearch12:' + query,
+    ], { timeout: 24000, signal, maxBuffer: 1024 * 1024 });
+    return Response.json({ results: recordings(stdout) }, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch {
+    return error('YouTube search couldn’t be reached. Please try again.', 502);
+  } finally { searching = false; }
+}
+
 export const runtime = 'nodejs';
 export const maxDuration = 180;
 const run = promisify(execFile);
@@ -21,16 +45,23 @@ export async function POST(request: Request) {
   if (!token) return error('Sign in to import audio.', 401);
   const { data, error: authError } = await supabase.auth.getUser(token);
   if (authError || !data.user) return error('Your session expired. Sign in again.', 401);
-  let url: string;
+  let input: string | { query: string };
   try {
     const body = await request.text();
     if (body.length > 4096) return error('Request too large.', 413);
-    url = youtubeVideoUrl(JSON.parse(body).url);
+    const payload = JSON.parse(body);
+    if (typeof payload?.query === 'string') {
+      const query = payload.query.trim();
+      if (!query || query.length > 150 || /[\x00-\x1f]/.test(query)) return error('Enter a song or artist name.', 400);
+      input = { query };
+    } else input = youtubeVideoUrl(payload?.url);
   } catch (e) { return error(e instanceof Error ? e.message : 'Invalid link.', 400); }
   if (service) {
-    try { return await forwardImport(service, request, token, url); }
+    try { return await forwardImport(service, request, token, input); }
     catch { return error('The conversion server is unavailable. Please try again shortly.', 502); }
   }
+  if (typeof input !== 'string') return search(input.query, request.signal);
+  const url = input;
   if (busy) return error('Another import is running. Please try again shortly.', 429);
   busy = true;
   let directory: string | undefined;

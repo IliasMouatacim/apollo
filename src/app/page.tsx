@@ -9,6 +9,8 @@ import {
   Sliders, Activity, FolderPlus, ArrowUp, ArrowDown, Trash2, Layers, VolumeX,
   User as UserIcon, LogIn, LogOut, UserPlus, KeyRound, Mail, Crown
 } from "lucide-react";
+import SongSearch from '@/components/SongSearch';
+import { matchesSong } from '@/lib/song-search';
 import YouTubeImport from "@/components/YouTubeImport";
 import { supabase } from "@/lib/supabase";
 import { extractAudioMetadata } from "@/lib/id3";
@@ -100,6 +102,7 @@ export default function Home() {
   const partyChannelRef = useRef<any>(null);
 
   // Dynamic Search, Sort & Filtering State
+  const [loadedLibrary, setLoadedLibrary] = useState<string>();
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'title' | 'artist' | 'plays'>('newest');
   const [vibeFilter, setVibeFilter] = useState<'all' | 'unreleased' | 'synthwave' | 'trap' | 'chill'>('all');
@@ -670,6 +673,7 @@ export default function Home() {
           cover_url: await createPrivateUrl(song.cover_url),
         })));
         setSongs(privateSongs);
+        setLoadedLibrary(userId);
         const likedIds = privateSongs.filter((s: Song) => s.is_liked).map((s: Song) => s.id);
         setLikedSongIds(likedIds);
       }
@@ -982,15 +986,8 @@ export default function Home() {
       : songs;
 
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      list = list.filter(s => 
-        s.title.toLowerCase().includes(q) || 
-        s.artist.toLowerCase().includes(q) || 
-        (s.album && s.album.toLowerCase().includes(q))
-      );
-    }
-
-    if (vibeFilter !== 'all') {
+      list = songs.filter(song => matchesSong(song, searchQuery));
+    } else if (vibeFilter !== 'all') {
       if (vibeFilter === 'unreleased') {
         list = list.filter(s => s.title.toLowerCase().includes('unreleased') || s.title.toLowerCase().includes('vault') || s.album?.toLowerCase().includes('vault'));
       } else if (vibeFilter === 'synthwave') {
@@ -1182,9 +1179,9 @@ export default function Home() {
             <div className={styles.searchBox}>
               <Search size={18} style={{ color: 'var(--neon-cyan)' }} />
               <input 
-                aria-label="Search your library"
-                type="text" 
-                placeholder="Search your music, artists, albums..."
+                aria-label="Search library and YouTube" maxLength={150}
+                type="search" style={{ fontSize: 16 }}
+                placeholder="Search library and YouTube"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -1237,6 +1234,7 @@ export default function Home() {
             </div>
           </header>
 
+          {!searchQuery.trim() && <>
           <div className={styles.pageIntro}>
             <div><div className={styles.eyebrow}>YOUR DAILY FREQUENCY</div><h1>A little louder. A little more you<span>.</span></h1><p>A home for the tracks you can’t stop coming back to.</p></div>
             <span className={styles.introStamp}><span /> IN YOUR OWN WORLD</span>
@@ -1272,10 +1270,11 @@ export default function Home() {
             </div>
           </section>
 
+          </>}
           {/* Content Track Section */}
           <section id="music-library" className={styles.gridSection}>
             {/* SEARCH, SORT & FILTER TOOLBAR */}
-            <div className={styles.filterBar}>
+            {!searchQuery.trim() && <div className={styles.filterBar}>
               <h2 className={styles.sectionTitle} style={{ margin: 0 }}>
                 {activeTab === 'my-library' && <Disc style={{ color: 'var(--neon-cyan)' }} />}
                 {activeTab === 'favorites' && <Heart style={{ color: 'var(--neon-pink)' }} />}
@@ -1328,9 +1327,14 @@ export default function Home() {
                   </button>
                 </div>
               </div>
-            </div>
+            </div>}
 
-            {displayedSongs.length === 0 ? (
+            {searchQuery.trim() && !libraryError && displayedSongs.length === 0 ? (
+              !user ? <button className="btn-neon" onClick={() => requireAccount(() => {})}>Sign in to search YouTube</button>
+              : loadedLibrary !== user.id ? <p role="status">Checking your library…</p>
+              : <SongSearch key={user.id + ':' + searchQuery.trim()} query={searchQuery.trim()}
+                  onSave={file => { setDroppedFiles([file]); setIsModalOpen(true); }} />
+            ) : displayedSongs.length === 0 ? (
               <div className={styles.libraryEmpty}>
                 <div className={styles.emptyRecord}><Music size={25} /></div>
                 <h3 className="gradient-text-flashy" style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>
@@ -2289,6 +2293,7 @@ function UploadModal({
 
   const handleUpload = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const formData = new FormData(e.currentTarget);
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData.user || authData.user.id !== user.id) {
       alert("Your session has expired. Please sign in again before uploading.");
@@ -2297,7 +2302,6 @@ function UploadModal({
     }
     if (files.length === 0) return alert("Please select one or more audio files (.mp3 / .wav)");
     
-    const formData = new FormData(e.currentTarget);
     const globalTitle = formData.get('title') as string;
     const globalArtist = formData.get('artist') as string;
     const globalAlbum = formData.get('album') as string;
@@ -2411,6 +2415,7 @@ function UploadModal({
       const workers = Array(Math.min(CONCURRENCY_LIMIT, parsedTracks.length)).fill(0).map(() => worker());
       await Promise.all(workers);
 
+      if (!validResults.length) throw new Error("No tracks could be saved. Check your connection and retry.");
       if (validResults.length > 0) {
         const chunkSize = 50;
         for (let i = 0; i < validResults.length; i += chunkSize) {
