@@ -9,3 +9,12 @@
 .results button, .results a[download] { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; background: #c1dc8a; color: #131811; border: 0; border-radius: 24px; font-size: 13px; font-weight: 650; text-decoration: none; cursor: pointer; }
 .results button:disabled { opacity: .5; }
 .results a + button { background: #ffffff10; color: #c1dc8a; }
+.results .actions { flex-basis: 100%; gap: 6px; align-items: center; }
+.results .external, .results .actions button, .results .actions a[download] {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 11px; font-size: 13px; border-radius: 24px;
+  font-weight: 650; text-decoration: none; background: #ffffff10; color: #c1dc8a;
+}
+.results .actions .external, .results .actions a[download] { background: #c1dc8a; color: #131811; }
+.results .actions .copy { background: transparent; color: #d3dacd; }
+.manual { width: 100%; min-height: 44px; font-size: 16px; background: #ffffff10; color: inherit; }
