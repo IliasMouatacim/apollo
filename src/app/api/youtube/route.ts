@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
+import { apifyCredentialField, readApifyToken } from '@/lib/apify-credential';
 import { apifyMp3, youtMp3 } from '@/lib/hosted-mp3';
 import { forwardImport } from '@/lib/import-service';
 
@@ -58,9 +59,13 @@ export async function POST(request: Request) {
       input = { query };
     } else {
       input = youtubeVideoUrl(payload?.url);
-      if (typeof payload.apifyToken === 'string') {
+      if (payload.useApify === true || typeof payload.apifyToken === 'string') {
+        const apifyToken = payload.useApify === true
+          ? readApifyToken(data.user.user_metadata?.[apifyCredentialField], data.user.id)
+          : payload.apifyToken;
+        if (!apifyToken) return error('Connect Apify again to download.', 409);
         const runId = typeof payload.apifyRunId === 'string' ? payload.apifyRunId : undefined;
-        return apifyMp3(input, payload.apifyToken, String(payload.title || 'YouTube audio').slice(0, 150),
+        return apifyMp3(input, apifyToken, String(payload.title || 'YouTube audio').slice(0, 150),
           request.signal, runId, payload.cancelApify === true);
       }
       if (typeof payload.youtKey === 'string' && payload.youtKey) {

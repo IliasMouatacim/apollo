@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
 
-export type ConversionCredentials = { apifyToken: string; title: string } | { youtKey: string; title: string; artist: string };
+export type ConversionCredentials = { useApify: true; title: string } | { youtKey: string; title: string; artist: string };
 
 export async function convert(
   canonical: string, signal: AbortSignal, provider?: ConversionCredentials,
@@ -13,7 +13,7 @@ export async function convert(
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('Sign in to import audio.');
   const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token };
-  const apify = provider && 'apifyToken' in provider;
+  const apify = provider && 'useApify' in provider;
   const request = (extra: object, timeout: number, cancellation = false) => fetch('/api/youtube', {
     method: 'POST', redirect: 'error', headers,
     signal: cancellation ? AbortSignal.timeout(timeout) : AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
@@ -58,7 +58,7 @@ export async function convert(
   }
 }
 
-export default function YouTubeImport({ onImport, disabled, apifyToken }: { onImport: (file: File) => void; disabled: boolean; apifyToken?: string }) {
+export default function YouTubeImport({ onImport, disabled, apifyConnected }: { onImport: (file: File) => void; disabled: boolean; apifyConnected?: boolean }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('Preparing…');
@@ -75,7 +75,7 @@ export default function YouTubeImport({ onImport, disabled, apifyToken }: { onIm
     setBusy(true);
     controller.current = new AbortController();
     try {
-      const file = await convert(canonical, controller.current.signal, apifyToken ? { apifyToken, title: 'YouTube audio' } : undefined, setProgress);
+      const file = await convert(canonical, controller.current.signal, apifyConnected ? { useApify: true, title: 'YouTube audio' } : undefined, setProgress);
       const name = file.name;
       setDownload({ url: URL.createObjectURL(file), name });
       onImport(file);

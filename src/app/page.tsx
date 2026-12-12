@@ -10,6 +10,7 @@ import {
   User as UserIcon, LogIn, LogOut, UserPlus, KeyRound, Mail, Crown
 } from "lucide-react";
 import SongSearch from '@/components/SongSearch';
+import { apifyConnection } from '@/lib/apify-connection';
 import { matchesSong } from '@/lib/song-search';
 import YouTubeImport from "@/components/YouTubeImport";
 import { supabase } from "@/lib/supabase";
@@ -73,7 +74,7 @@ function safeSetActionHandler(action: MediaSessionAction, handler: MediaSessionA
 }
 
 export default function Home() {
-  const [apifyToken, setApifyToken] = useState('');
+  const [apifyAccount, setApifyAccount] = useState<{ id: string; connected: boolean; error?: string }>();
   const [youtKey, setYoutKey] = useState('');
   const [songs, setSongs] = useState<Song[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
@@ -152,6 +153,8 @@ export default function Home() {
   const [isDraggingOverPage, setIsDraggingOverPage] = useState(false);
 
   const userId = user?.id ?? null;
+  const activeApifyAccount = userId && apifyAccount?.id === userId ? apifyAccount : undefined;
+  const apifyConnected = activeApifyAccount?.connected === true;
 
   const syncUser = (nextUser: any | null) => {
     setUser((prev: any) => {
@@ -207,7 +210,6 @@ export default function Home() {
 
   useEffect(() => {
     if (!authReady) return;
-    setApifyToken('');
     setYoutKey('');
     if (userId) fetchSongs(userId);
     else {
@@ -217,6 +219,29 @@ export default function Home() {
       setQueue([]);
     }
   }, [userId, authReady]);
+
+  useEffect(() => {
+    if (!userId) {
+      setApifyAccount(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]);
+    apifyConnection(userId, 'GET', undefined, signal).then(connected => {
+      if (!controller.signal.aborted) setApifyAccount({ id: userId, connected });
+    }).catch(() => {
+      if (!controller.signal.aborted) setApifyAccount({
+        id: userId, connected: false, error: 'Apollo couldn’t check your saved Apify connection. Refresh to retry.',
+      });
+    });
+    return () => controller.abort();
+  }, [userId]);
+
+  async function updateApifyConnection(id: string, token?: string) {
+    const connected = await apifyConnection(id, token ? 'PUT' : 'DELETE', token, AbortSignal.timeout(12000));
+    setApifyAccount(current => current?.id === id ? { id, connected } : current);
+    if (connected) setYoutKey('');
+  }
 
   const requireAccount = (action: () => void) => {
     if (!user) {
@@ -1337,7 +1362,8 @@ export default function Home() {
               !user ? <button className="btn-neon" onClick={() => requireAccount(() => {})}>Sign in to search YouTube</button>
               : loadedLibrary !== user.id ? <p role="status">Checking your library…</p>
               : <SongSearch key={user.id + ':' + searchQuery.trim()} query={searchQuery.trim()}
-                  userId={user.id} apifyToken={apifyToken} setApifyToken={setApifyToken} youtKey={youtKey} setYoutKey={setYoutKey} onSaved={() => fetchSongs(user.id)} />
+                  userId={user.id} apifyConnected={apifyConnected} apifyChecking={!activeApifyAccount} apifyError={activeApifyAccount?.error}
+                  onApifyChange={token => updateApifyConnection(user.id, token)} youtKey={youtKey} setYoutKey={setYoutKey} onSaved={() => fetchSongs(user.id)} />
             ) : displayedSongs.length === 0 ? (
               <div className={styles.libraryEmpty}>
                 <div className={styles.emptyRecord}><Music size={25} /></div>
@@ -2191,7 +2217,7 @@ export default function Home() {
       {isModalOpen && user && (
         <UploadModal 
           initialFiles={droppedFiles}
-          apifyToken={apifyToken}
+          apifyConnected={apifyConnected}
           user={user}
           onClose={() => {
             setIsModalOpen(false);
@@ -2234,13 +2260,13 @@ type ParsedTrackItem = {
 
 function UploadModal({ 
   initialFiles = [],
-  apifyToken,
+  apifyConnected,
   user,
   onClose, 
   onSuccess 
 }: { 
   initialFiles?: File[],
-  apifyToken: string,
+  apifyConnected: boolean,
   user: any,
   onClose: () => void, 
   onSuccess: () => void 
@@ -2454,7 +2480,7 @@ function UploadModal({
           </button>
         </div>
         
-        <YouTubeImport apifyToken={apifyToken} disabled={isUploading} onImport={(file) => setFiles([file])} />
+        <YouTubeImport apifyConnected={apifyConnected} disabled={isUploading} onImport={(file) => setFiles([file])} />
         <form onSubmit={handleUpload}>
           <div 
             className={`${styles.dropzoneCyber} ${isDropzoneActive ? styles.dropzoneActive : ''}`} 

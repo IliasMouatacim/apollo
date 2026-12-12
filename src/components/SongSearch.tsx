@@ -25,11 +25,14 @@ async function saveRecording(userId: string, track: Recording, file: File) {
 
 type Props = {
   query: string; userId: string; youtKey: string;
-  apifyToken: string; setApifyToken: (token: string) => void;
+  apifyConnected: boolean; apifyChecking: boolean; apifyError?: string;
+  onApifyChange: (token?: string) => Promise<void>;
   setYoutKey: (key: string) => void; onSaved: () => void;
 };
 
-export default function SongSearch({ query, userId, apifyToken, setApifyToken, youtKey, setYoutKey, onSaved }: Props) {
+export default function SongSearch({ query, userId, apifyConnected, apifyChecking, apifyError, onApifyChange, youtKey, setYoutKey, onSaved }: Props) {
+  const [changingApify, setChangingApify] = useState(false);
+  const [apifyMessage, setApifyMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState('');
   const [results, setResults] = useState<Recording[]>([]);
@@ -78,7 +81,7 @@ export default function SongSearch({ query, userId, apifyToken, setApifyToken, y
     try {
       let audio = ready;
       if (audio?.id !== track.id) {
-        const provider = apifyToken ? { apifyToken, title: track.title } : youtKey ? { youtKey, title: track.title, artist: track.artist } : undefined;
+        const provider = apifyConnected ? { useApify: true as const, title: track.title } : youtKey ? { youtKey, title: track.title, artist: track.artist } : undefined;
         const file = await convert('https://www.youtube.com/watch?v=' + track.id, controller.signal, provider, setProgress);
         if (controller.signal.aborted) return;
         audio = { id: track.id, file, href: URL.createObjectURL(file) };
@@ -106,30 +109,41 @@ export default function SongSearch({ query, userId, apifyToken, setApifyToken, y
     }
   }
 
+  async function changeApify(token?: string) {
+    setChangingApify(true);
+    setApifyMessage('');
+    try {
+      await onApifyChange(token);
+      setFailed('');
+      setStatus(token ? 'Apify is saved to your account.' : 'Apify disconnected.');
+    } catch (error) {
+      setApifyMessage(error instanceof Error ? error.message : 'Apollo couldn’t update your Apify connection.');
+    } finally {
+      setChangingApify(false);
+    }
+  }
+
   return <section className={styles.results} aria-label="YouTube results">
     <h2>On YouTube</h2>
     <p>Only save audio you own or have permission to download.</p>
-    {apifyToken ? <p>Apify connected <button disabled={!!pending} onClick={() => setApifyToken('')}>Disconnect Apify</button></p> :
+    {apifyChecking ? <p role="status">Checking your Apify connection…</p> :
+      apifyConnected ? <p>Apify connected <button disabled={!!pending || changingApify} onClick={() => void changeApify()}>Disconnect Apify</button></p> :
       <details>
         <summary>Connect Apify</summary>
-        <p>Use your Apify API token to download within the free monthly allowance. Apollo keeps it in memory until you refresh or sign out.</p>
+        <p>Use your Apify API token to download within the free monthly allowance. Apollo saves it to your account so you can use it after refreshing or signing in on another device.</p>
         <p><a href="https://console.apify.com/settings/integrations" target="_blank" rel="noreferrer">Get an Apify API token</a></p>
         <form onSubmit={event => {
           event.preventDefault();
           const token = String(new FormData(event.currentTarget).get('apifyToken')).trim();
-          if (token) {
-            setApifyToken(token);
-            setYoutKey('');
-            setFailed('');
-            setStatus('Tap Download MP3 or Save to Apollo to use Apify.');
-          }
+          if (token) void changeApify(token);
         }}>
           <input type="password" autoComplete="off" name="apifyToken" aria-label="Apify API token"
             placeholder="Apify API token" required maxLength={160} />
-          <button disabled={!!pending}>Connect</button>
+          <button disabled={!!pending || changingApify}>{changingApify ? 'Connecting…' : 'Connect'}</button>
         </form>
       </details>}
-    {!apifyToken && (youtKey ? <p>Yout enabled · 1 credit per new conversion. <button disabled={!!pending} onClick={() => setYoutKey('')}>Disconnect</button></p> :
+    {(apifyMessage || apifyError) && <p role="alert">{apifyMessage || apifyError}</p>}
+    {!apifyChecking && !apifyConnected && (youtKey ? <p>Yout enabled · 1 credit per new conversion. <button disabled={!!pending} onClick={() => setYoutKey('')}>Disconnect</button></p> :
       <details>
         <summary>Use a Yout API key</summary>
         <p>Optional if YouTube blocks Apollo. Yout charges one credit per conversion. Apollo keeps your key in memory until you refresh or sign out. Only Yout receives the key from Apollo.</p>
@@ -155,8 +169,8 @@ export default function SongSearch({ query, userId, apifyToken, setApifyToken, y
           <><span role="status">{progress}</span><button onClick={() => conversion.current?.abort()}>Cancel</button></> : <>
           {ready?.id === track.id ?
             <a download={ready.file.name} href={ready.href}>Download again</a> :
-            <button disabled={!!pending} onClick={() => prepare(track, false)}>Download MP3</button>}
-          <button disabled={!!pending || saved === track.id} onClick={() => prepare(track, true)}>
+            <button disabled={!!pending || apifyChecking || changingApify} onClick={() => prepare(track, false)}>Download MP3</button>}
+          <button disabled={!!pending || apifyChecking || changingApify || saved === track.id} onClick={() => prepare(track, true)}>
             {saved === track.id ? 'Saved' : 'Save to Apollo'}
           </button>
         </>}
