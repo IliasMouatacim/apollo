@@ -73,6 +73,7 @@ function safeSetActionHandler(action: MediaSessionAction, handler: MediaSessionA
 }
 
 export default function Home() {
+  const [apifyToken, setApifyToken] = useState('');
   const [youtKey, setYoutKey] = useState('');
   const [songs, setSongs] = useState<Song[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
@@ -206,6 +207,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!authReady) return;
+    setApifyToken('');
     setYoutKey('');
     if (userId) fetchSongs(userId);
     else {
@@ -1335,7 +1337,7 @@ export default function Home() {
               !user ? <button className="btn-neon" onClick={() => requireAccount(() => {})}>Sign in to search YouTube</button>
               : loadedLibrary !== user.id ? <p role="status">Checking your library…</p>
               : <SongSearch key={user.id + ':' + searchQuery.trim()} query={searchQuery.trim()}
-                  userId={user.id} youtKey={youtKey} setYoutKey={setYoutKey} onSaved={() => fetchSongs(user.id)} />
+                  userId={user.id} apifyToken={apifyToken} setApifyToken={setApifyToken} youtKey={youtKey} setYoutKey={setYoutKey} onSaved={() => fetchSongs(user.id)} />
             ) : displayedSongs.length === 0 ? (
               <div className={styles.libraryEmpty}>
                 <div className={styles.emptyRecord}><Music size={25} /></div>
@@ -2189,6 +2191,7 @@ export default function Home() {
       {isModalOpen && user && (
         <UploadModal 
           initialFiles={droppedFiles}
+          apifyToken={apifyToken}
           user={user}
           onClose={() => {
             setIsModalOpen(false);
@@ -2231,11 +2234,13 @@ type ParsedTrackItem = {
 
 function UploadModal({ 
   initialFiles = [],
+  apifyToken,
   user,
   onClose, 
   onSuccess 
 }: { 
   initialFiles?: File[],
+  apifyToken: string,
   user: any,
   onClose: () => void, 
   onSuccess: () => void 
@@ -2449,7 +2454,7 @@ function UploadModal({
           </button>
         </div>
         
-        <YouTubeImport disabled={isUploading} onImport={(file) => setFiles([file])} />
+        <YouTubeImport apifyToken={apifyToken} disabled={isUploading} onImport={(file) => setFiles([file])} />
         <form onSubmit={handleUpload}>
           <div 
             className={`${styles.dropzoneCyber} ${isDropzoneActive ? styles.dropzoneActive : ''}`} 

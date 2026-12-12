@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
 
-export async function convert(canonical: string, signal: AbortSignal, provider?: { youtKey: string; title: string; artist: string }) {
+export type ConversionCredentials = { apifyToken: string; title: string } | { youtKey: string; title: string; artist: string };
+
+export async function convert(canonical: string, signal: AbortSignal, provider?: ConversionCredentials) {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('Sign in to import audio.');
   const response = await fetch('/api/youtube', {
@@ -22,7 +24,7 @@ export async function convert(canonical: string, signal: AbortSignal, provider?:
   return new File([blob], name, { type: 'audio/mpeg' });
 }
 
-export default function YouTubeImport({ onImport, disabled }: { onImport: (file: File) => void; disabled: boolean }) {
+export default function YouTubeImport({ onImport, disabled, apifyToken }: { onImport: (file: File) => void; disabled: boolean; apifyToken?: string }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -38,7 +40,7 @@ export default function YouTubeImport({ onImport, disabled }: { onImport: (file:
     setBusy(true);
     controller.current = new AbortController();
     try {
-      const file = await convert(canonical, controller.current.signal);
+      const file = await convert(canonical, controller.current.signal, apifyToken ? { apifyToken, title: 'YouTube audio' } : undefined);
       const name = file.name;
       setDownload({ url: URL.createObjectURL(file), name });
       onImport(file);

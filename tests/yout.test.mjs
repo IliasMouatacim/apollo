@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { youtMp3 } from '../src/lib/yout.ts';
+import { youtMp3 } from '../src/lib/hosted-mp3.ts';
 
 const url = 'https://www.youtube.com/watch?v=abcdefghijk';
 const run = () => youtMp3(url, 'sample-key', 'Track', 'Artist', new AbortController().signal);
@@ -30,4 +30,32 @@ test('rejects login redirects, HTML, truncated tags and oversized responses', as
     assert.equal(result.ok, false);
     assert.ok((await result.json()).error);
   }
+});
+
+test('Apify converts one video with a spending cap and reads only its own storage', async t => {
+  const { apifyMp3 } = await import('../src/lib/hosted-mp3.ts');
+  const token = 'apify_api_testToken12345';
+  const audio = new Uint8Array(512);
+  audio.set([255, 251, 144, 0]);
+  const file = 'https://api.apify.com/v2/key-value-stores/abc/records/song.mp3';
+  const mock = t.mock.method(globalThis, 'fetch', async (endpoint, init) => {
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.headers.Authorization, 'Bearer ' + token);
+    if (init.method === 'POST') {
+      assert.equal(new URL(endpoint).searchParams.get('maxTotalChargeUsd'), '0.25');
+      assert.deepEqual(JSON.parse(init.body), { videos: [{ url }], preferredFormat: 'mp3', storeInKVStore: true });
+      return Response.json([{ downloadedFileUrl: file + '?token=remove-me' }]);
+    }
+    assert.equal(String(endpoint), file);
+    return new Response(audio);
+  });
+  const result = await apifyMp3(url, token, 'Track', new AbortController().signal);
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.bytes(), audio);
+  assert.equal(mock.mock.callCount(), 2);
+
+  mock.mock.mockImplementation(async () => Response.json([{ downloadedFileUrl: 'https://example.com/song.mp3' }]));
+  const blocked = await apifyMp3(url, token, 'Track', new AbortController().signal);
+  assert.equal(blocked.status, 502);
+  assert.equal(mock.mock.callCount(), 3);
 });

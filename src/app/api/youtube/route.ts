@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { supabase } from '@/lib/supabase';
 import { youtubeVideoUrl } from '@/lib/youtube';
-import { youtMp3 } from '@/lib/yout';
+import { apifyMp3, youtMp3 } from '@/lib/hosted-mp3';
 import { forwardImport } from '@/lib/import-service';
 
 import { conversionError } from '@/lib/conversion-error';
@@ -58,6 +58,9 @@ export async function POST(request: Request) {
       input = { query };
     } else {
       input = youtubeVideoUrl(payload?.url);
+      if (typeof payload.apifyToken === 'string') {
+        return apifyMp3(input, payload.apifyToken, String(payload.title || 'YouTube audio').slice(0, 150), request.signal);
+      }
       if (typeof payload.youtKey === 'string' && payload.youtKey) {
         const title = String(payload.title || 'YouTube audio').slice(0, 150);
         const artist = String(payload.artist || 'YouTube').slice(0, 100);

@@ -1,5 +1,5 @@
 const failures = [
-  [/not a bot|confirm you.re human|HTTP Error 429/i, 'verification', 'YouTube is blocking requests from Apollo’s server. If you have a Yout API key, select “Use a Yout API key” in search.'],
+  [/not a bot|confirm you.re human|HTTP Error 429/i, 'verification', 'YouTube is blocking requests from Apollo’s server. You can connect Apify from the search results.'],
   [/private video|age.restricted|sign in|members.only/i, 'restricted', 'YouTube requires an account to access this recording. Choose a public recording.'],
   [/video unavailable|not available in your country|removed by/i, 'unavailable', 'This recording is unavailable to Apollo. Choose another version.'],
   [/larger than|filesize|file is too large/i, 'size', 'This recording exceeds the 30 MB download limit.'],
