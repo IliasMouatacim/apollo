@@ -21,7 +21,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (new URL(event.request.url).origin !== self.location.origin) {
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
     return;
   }
 
