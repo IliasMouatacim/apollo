@@ -1,0 +1,30 @@
+# YouTube MP3 import
+
+Open Upload, paste a YouTube video link, and tap Get MP3. Once ready, Download MP3 saves a copy to the phone (on iOS the browser may offer a preview or Share → Save to Files). The converted file also fills the existing upload form: review its metadata and tap Add to Apollo Library to save it privately in Supabase. Conversion alone does not save to the library. Keep the screen open during conversion; closing the dialog cancels the request.
+
+Only download audio you own or have permission to download. This does not bypass login, DRM, regional restrictions, or YouTube blocking. Supports individual public videos up to ten minutes, with a 30 MB source/output limit. No song search or playlist import is included.
+
+## Hosting
+
+Requires a persistent Node.js server with Python, current yt-dlp, FFmpeg, outbound access to YouTube and the app's Supabase project, and writable temporary storage. It will not work with static hosting or a standard Vercel deployment lacking these binaries. Existing app/Supabase configuration is reused; no service-role key or schema change is needed.
+
+The included Dockerfile installs the conversion tools:
+
+```sh
+docker build -t apollo .
+docker run --rm -p 3000:3000 apollo
+```
+
+Serve behind HTTPS for phone/PWA use. On another Node host install yt-dlp and FFmpeg on PATH, set YOUTUBE_IMPORT_ENABLED=true, then build/start normally. Without that flag the endpoint returns a helpful unavailable message. Rebuild the image periodically to update yt-dlp as YouTube changes.
+
+The endpoint verifies a Supabase bearer token. Conversion runs one request per server process, with a 150-second subprocess timeout, unique temporary directories, and cleanup. This is sized for a personal deployment. Multiple replicas need shared rate limiting and a job queue before wider use. A disconnected client loses its conversion; completed audio is held in the browser until downloaded or uploaded.
+
+## Validation
+
+Run `node --experimental-strip-types --test tests/youtube.test.mjs` on Node 24, then `npm run build`. For a live smoke test, sign in and import a short video you have permission to download; confirm its MP3 plays and downloads, then save it and confirm it appears in the private library. Also check invalid links, logged-out requests, unavailable videos, cancellation and repeated imports on a phone.
+
+## Keep the existing Vercel app
+
+Deploy this repo's `render.yaml` Blueprint on Render. It uses the Dockerfile and a free web instance (which can sleep when idle). The health endpoint is `/api/health`. After deployment, set `YOUTUBE_IMPORT_SERVICE_URL=https://YOUR-SERVICE.onrender.com` on Vercel for production, and redeploy. Leave that variable unset on Render to avoid a relay loop. The phone continues using its existing Vercel URL and account; only conversion requests go to Render. The user's Supabase access token is verified on both servers, and no service-role key is required. Audio responses are streamed through Vercel.
+
+If a free instance's cold start takes too long, retry after it wakes. A paid always-on instance can improve this, but requires a separate billing decision. YouTube can also block datacenter addresses; test the actual deployment before relying on downloads. The Cloud workspace's outbound proxy rejected the YouTube test request with HTTP 403, so a live conversion could not be verified here.

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: apollo-audio
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: '3000'
+      - key: YOUTUBE_IMPORT_ENABLED
+        value: 'true'
