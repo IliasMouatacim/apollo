@@ -328,6 +328,7 @@ export default function Home() {
         email: authEmail,
         password: authPassword,
         options: {
+          emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : 'https://apollo-sepia.vercel.app',
           data: {
             username: authUsername || authEmail.split('@')[0],
           },
