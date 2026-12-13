@@ -45,7 +45,7 @@ export default function MusicHome(props: HomeProps) {
   }
   return <>
     <section className={ui.hero} aria-label="Featured">
-      <div className={ui.record} aria-hidden="true" />
+      <div className={ui.motif} aria-hidden="true" />
       <div className={ui.heroText}>
         <div className={ui.kicker}><AudioLines size={18}/>{ready ? 'Made for you' : 'Apollo Music'}</div>
         {loading ? <h1 aria-label="Loading music" className={ui.loading}/> : error ? <>
@@ -122,7 +122,7 @@ export default function MusicHome(props: HomeProps) {
               <span><strong>Favorites</strong><small>{count(favorites.length)}</small></span><ChevronRight size={17}/>
             </button>
             {playlists.map(playlist => <button key={playlist.id} onClick={() => props.onPlaylist(playlist.id)}>
-              <span className={ui.icon} style={{backgroundColor: playlist.color}}><Music2 size={21}/></span>
+              <span className={ui.icon}><Music2 size={21}/></span>
               <span><strong>{playlist.name}</strong><small>{count(playlist.songIds.length)}</small></span><ChevronRight size={17}/>
             </button>)}
           </div>

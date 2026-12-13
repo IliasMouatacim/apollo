@@ -11,15 +11,15 @@
     "minimal-ui"
   ],
   "orientation": "any",
-  "background_color": "#090b10",
-  "theme_color": "#090b10",
+  "background_color": "#121311",
+  "theme_color": "#121311",
   "categories": [
     "music",
     "entertainment"
   ],
   "icons": [
     {
-      "src": "/apollo-icon.png",
+      "src": "/brands/signal-cut.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

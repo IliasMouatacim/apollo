@@ -21,7 +21,7 @@
   left: 0;
   right: 0;
   height: 100px;
-  background: rgba(9, 11, 18, 0.88);
+  background: var(--glass);
   backdrop-filter: blur(35px) saturate(1.8);
   -webkit-backdrop-filter: blur(35px) saturate(1.8);
   border-top: 1px solid var(--border-neon);
@@ -59,7 +59,7 @@
 .playerTitleText {
   font-weight: 700;
   font-size: 0.95rem;
-  color: #fff;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -92,20 +92,20 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #ffffff, #e0e7ff);
-  color: #000;
+  background: var(--accent);
+  color: var(--on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
   border: none;
   cursor: pointer;
-  box-shadow: 0 0 25px rgba(255, 255, 255, 0.4);
+  box-shadow: 0 0 25px var(--soft);
   transition: all 0.25s ease;
 }
 
 .btnPlayMain:hover {
   transform: scale(1.1);
-  box-shadow: 0 0 35px rgba(0, 240, 255, 0.7);
+  box-shadow: 0 0 35px var(--accent-glow);
 }
 
 .btnControlIcon {
@@ -127,7 +127,7 @@
 .progressTrackCyber {
   flex: 1;
   height: 6px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--soft);
   border-radius: var(--radius-full);
   cursor: pointer;
   position: relative;
@@ -185,7 +185,7 @@
 .modalWindow {
   width: 100%;
   max-width: 500px;
-  background: rgba(14, 18, 30, 0.95);
+  background: var(--glass);
   border: 1px solid var(--border-neon);
   box-shadow: var(--shadow-neon);
   border-radius: var(--radius-xl);
@@ -212,15 +212,15 @@
   padding: 2rem;
   text-align: center;
   cursor: pointer;
-  background: rgba(139, 92, 246, 0.04);
+  background: var(--accent-glow);
   transition: all 0.3s ease;
   margin-bottom: 1.25rem;
 }
 
 .dropzoneCyber:hover {
   border-color: var(--neon-cyan);
-  background: rgba(0, 240, 255, 0.08);
-  box-shadow: 0 0 20px rgba(0, 240, 255, 0.2);
+  background: var(--accent-glow);
+  box-shadow: 0 0 20px var(--accent-glow);
 }
 
 /* ========= FULL-PAGE DRAG & DROP OVERLAY ========= */
@@ -228,13 +228,13 @@
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: rgba(8, 11, 20, 0.88);
+  background: var(--glass);
   backdrop-filter: blur(25px);
   display: flex;
   align-items: center;
   justify-content: center;
   border: 4px dashed var(--neon-cyan);
-  box-shadow: inset 0 0 100px rgba(0, 240, 255, 0.3);
+  box-shadow: inset 0 0 100px var(--accent-glow);
   pointer-events: none;
   animation: fadeIn 0.2s ease-out;
 }
@@ -251,19 +251,19 @@
   width: 110px;
   height: 110px;
   border-radius: 50%;
-  background: linear-gradient(135deg, rgba(0, 240, 255, 0.2), rgba(255, 0, 127, 0.2));
+  background: var(--accent-glow);
   border: 2px solid var(--neon-cyan);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 50px rgba(0, 240, 255, 0.5);
+  box-shadow: 0 0 50px var(--accent-glow);
   animation: pulseGlow 1.5s infinite alternate;
 }
 
 .dropzoneActive {
   border-color: var(--neon-cyan) !important;
-  background: rgba(0, 240, 255, 0.15) !important;
-  box-shadow: 0 0 30px rgba(0, 240, 255, 0.3) !important;
+  background: var(--accent-glow) !important;
+  box-shadow: 0 0 30px var(--accent-glow) !important;
 }
 
 /* ========= IPHONE MOBILE DOCK & SAFE AREA PADDING ========= */
@@ -280,7 +280,7 @@
     bottom: calc(60px + env(safe-area-inset-bottom, 0px));
     padding: 0 0.75rem;
     height: 72px;
-    background: rgba(9, 11, 18, 0.96);
+    background: var(--glass);
   }
 
   /* Hide volume / maximize on mobile — not needed */
@@ -365,7 +365,7 @@
   width: 100%;
   max-width: 440px;
   height: 100%;
-  background: rgba(10, 13, 24, 0.96);
+  background: var(--glass);
   backdrop-filter: blur(35px);
   border-left: 1px solid var(--border-neon);
   box-shadow: -20px 0 60px rgba(0, 0, 0, 0.8);
@@ -403,15 +403,15 @@
   align-items: center;
   gap: 0.85rem;
   padding: 0.65rem 0.85rem;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: var(--soft);
+  border: 1px solid var(--soft);
   border-radius: var(--radius-md);
   transition: all 0.2s ease;
 }
 
 .queueRow:hover {
-  background: rgba(139, 92, 246, 0.15);
-  border-color: rgba(139, 92, 246, 0.3);
+  background: var(--accent-glow);
+  border-color: var(--accent-glow);
 }
 
 /* ========= USER ACCOUNTS & PROFILE WIDGET ========= */
@@ -426,8 +426,8 @@
   justify-content: center;
   font-weight: 800;
   font-size: 1.1rem;
-  color: #fff;
-  box-shadow: 0 0 12px rgba(0, 240, 255, 0.4);
+  color: var(--text-primary);
+  box-shadow: 0 0 12px var(--accent-glow);
   flex-shrink: 0;
   position: relative;
 }
@@ -440,7 +440,7 @@
   height: 12px;
   border-radius: 50%;
   background: var(--neon-emerald);
-  border: 2px solid #080b12;
+  border: 2px solid var(--bg-deep);
   box-shadow: 0 0 8px var(--neon-emerald);
 }
 
@@ -449,7 +449,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--soft);
   padding: 4px;
   border-radius: var(--radius-full);
   border: 1px solid var(--border-glass);
@@ -473,30 +473,30 @@
 
 .authTabActive {
   background: linear-gradient(135deg, var(--neon-cyan), var(--neon-violet)) !important;
-  color: #ffffff !important;
-  box-shadow: 0 0 16px rgba(0, 240, 255, 0.3);
+  color: var(--on-accent) !important;
+  box-shadow: 0 0 16px var(--accent-glow);
 }
 
 /* Apollo listening room */
-.userAvatarWrap { background: #352835; width: 34px; height: 34px; color: #91beff; box-shadow: none; font-size: 13px; }
+.userAvatarWrap { background: var(--bg-elevated); width: 34px; height: 34px; color: var(--accent); box-shadow: none; font-size: 13px; }
 .userAvatarBadge { box-shadow: none; width: 9px; height: 9px; }
-.libraryEmpty { display: flex; flex-direction: column; align-items: center; padding: 30px 24px; text-align: center; border: 1px dashed #ffffff18; border-radius: 10px; background: #ffffff02; }
-.emptyRecord { width: 56px; height: 56px; border-radius: 50%; background: repeating-radial-gradient(circle, #363d2e 0 1px, #242a1e 2px 4px); border: 1px solid #ffffff12; display: grid; place-items: center; color: #b6ca97; margin-bottom: 14px; }
+.libraryEmpty { display: flex; flex-direction: column; align-items: center; padding: 30px 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--art-radius); background: var(--soft); }
+.emptyRecord { width: 56px; height: 56px; border-radius: 50%; background: repeating-radial-gradient(circle,var(--bg-elevated) 0 1px,var(--bg-surface) 2px 4px); border: 1px solid var(--line); display: grid; place-items: center; color: var(--accent); margin-bottom: 14px; }
 .libraryEmpty h3 { font-size: 18px !important; font-weight: 500; }
 .libraryEmpty p { font-size: 11px; line-height: 1.6; margin-bottom: 17px !important; }
 .libraryEmpty button { font-size: 10px; padding: 9px 15px; }
-.cyberPlayer { height: 91px; padding: 0 30px; background: #16141fed; border-top: 1px solid #ffffff15; box-shadow: none; gap: 20px; }
+.cyberPlayer { height: 91px; padding: 0 30px; background: var(--bg-surface); border-top: 1px solid var(--line); box-shadow: none; gap: 20px; }
 .playerArtWrap { width: 52px; height: 52px; }
 .playerTitleText { font-size: 12px; }
 .playerArtistText { font-size: 10px; margin-top: 5px; }
 .playerTrackMeta { gap: 12px; width: 260px; }
-.btnPlayMain { width: 36px; height: 36px; background: #91beff; box-shadow: none; }
+.btnPlayMain { width: 36px; height: 36px; background: var(--accent); box-shadow: none; }
 .btnPlayMain:hover { box-shadow: none; }
-.progressFillCyber { background: #91beff; box-shadow: none; }
+.progressFillCyber { background: var(--accent); box-shadow: none; }
 .progressTrackCyber { height: 3px; }
 .playerRightExtras { width: 220px; }
-.modalWindow, .queueDrawer { background: #201d2b; border-color: #ffffff20; box-shadow: 0 30px 100px #0008; }
-.authTabActive { background: #91beff !important; color: #200f14 !important; box-shadow: none; }
+.modalWindow, .queueDrawer { background: var(--bg-surface); border-color: var(--line); box-shadow: 0 30px 100px #0008; }
+.authTabActive { background: var(--accent) !important; color: var(--on-accent) !important; box-shadow: none; }
 .mobileMiniPlayer { display: none; }
 .mobileExpandedSheet { display: none; }
 @media (max-width: 768px) {
@@ -507,55 +507,55 @@
 
 /* Library */
 .mobileSheetCloseBtn {
-  background: linear-gradient(135deg,#ffffff21,#ffffff09), #221c3947; border: 1px solid #ffffff24;
-  box-shadow: var(--glass-edge); color: #fff !important;
+  background: var(--soft); border: 1px solid var(--line);
+  color: var(--text-primary);
   backdrop-filter: blur(15px) saturate(155%); -webkit-backdrop-filter: blur(15px) saturate(155%);
 }
-.trackTools button { display: grid; place-items: center; background: none; border: 0; color: #ddd9ec; cursor: pointer; width: 40px; height: 44px; }
+.trackTools button { display: grid; place-items: center; background: none; border: 0; color: var(--text-secondary); cursor: pointer; width: 40px; height: 44px; }
 .genres { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 3px 0 6px; }
-.genres button { flex-shrink: 0; background: #ffffff0b; border: 1px solid #ffffff14; font-weight: 500; color: #d8d4e4; padding: 9px 16px; font-size: 14px; border-radius: 30px; cursor: pointer; }
-.genres button[aria-pressed=true] { color: #ffaf9f; background: #ff947121; border-color: #ff957e5c; }
+.genres button { flex-shrink: 0; background: var(--soft); border: 1px solid var(--line); font-weight: 500; color: var(--text-secondary); padding: 9px 16px; font-size: 14px; border-radius: var(--control-radius); cursor: pointer; }
+.genres button[aria-pressed=true] { color: var(--accent); background: var(--accent-glow); border-color: var(--border-neon); }
 .trackTools, .sortControl { display: flex; align-items: center; }
 .trackTools { margin: 14px 0 2px; gap: 8px; }
 .trackTools h2 { margin-right: auto; font-size: 24px; letter-spacing: -.05em; }
-.sortControl { color: #c0b9cf; gap: 6px; position: relative; }
+.sortControl { color: var(--text-secondary); gap: 6px; position: relative; }
 .sortControl select { font-size: 13px; appearance: none; border: none; color: inherit; background: transparent; padding-left: 22px; height: 44px; cursor: pointer; field-sizing: content; }
-.sortControl option { background: #221c32; }
+.sortControl option { background: var(--bg-surface); }
 .sortControl svg { position: absolute; left: 0; pointer-events: none; }
 .trackTools button { width: 36px; }
 .playerTitleText { font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
-.playerArtistText { font-size: 13px; color: #b6b0c5; }
-.libraryEmpty { padding: 26px 15px; border: 0; border-radius: 20px; background: linear-gradient(140deg,#ffffff09,#ffffff03); }
+.playerArtistText { font-size: 13px; color: var(--text-secondary); }
+.libraryEmpty { padding: 26px 15px; border: 0; border-radius: var(--panel-radius); background: var(--soft); }
 .libraryEmpty h3 { font-weight: 650; font-size: 22px !important; }
-.libraryEmpty p { font-size: 14px; color: #c3bdd1; margin-top: 8px; max-width: 320px; }
+.libraryEmpty p { font-size: 14px; color: var(--text-secondary); margin-top: 8px; max-width: 320px; }
 .libraryEmpty button { font-size: 14px; min-height: 44px; }
-.emptyRecord { color: #bcd9ff; background: repeating-radial-gradient(circle,#423040 0 1px,#2c2230 2px 4px); }
-.skeleton div { height: 54px; margin: 15px 0; background: linear-gradient(#ffffff0c,#ffffff0c) left/54px 100%,linear-gradient(#ffffff12,#ffffff12) 68px 10px/40% 12px,linear-gradient(#ffffff0a,#ffffff0a) 68px 33px/23% 10px; background-repeat: no-repeat; }
-.notice { position: fixed; bottom: calc(108px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 180; padding: 13px 20px; background: #f8f2ff; color: #211a2d; border-radius: 25px; font-size: 14px; box-shadow: 0 4px 24px #0005; width: max-content; max-width: 90vw; }
+.emptyRecord { color: var(--accent); background: repeating-radial-gradient(circle,var(--bg-elevated) 0 1px,var(--bg-surface) 2px 4px); }
+.skeleton div { height: 54px; margin: 15px 0; background: linear-gradient(var(--soft),var(--soft)) left/54px 100%,linear-gradient(var(--line),var(--line)) 68px 10px/40% 12px,linear-gradient(var(--soft),var(--soft)) 68px 33px/23% 10px; background-repeat: no-repeat; }
+.notice { position: fixed; bottom: calc(108px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 180; padding: 13px 20px; background: var(--accent); color: var(--on-accent); border-radius: 25px; font-size: 14px; box-shadow: 0 4px 24px #0005; width: max-content; max-width: 90vw; }
 .mobileMiniPlayer, .cyberPlayer, .modalWindow, .queueDrawer {
-  background: linear-gradient(155deg,#ffffff11,transparent 58%,#ffffff07), #211e31de;
-  border: 1px solid #ffffff23; box-shadow: inset 0 1px 0 #ffffff2b,inset 0 -1px 0 #ffffff0d,0 6px 22px #0004;
+  background: var(--glass);
+  border: 1px solid var(--line); box-shadow: 0 6px 22px #0002;
   backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%);
 }
-.modalWindow { border-radius: 26px; }
+.modalWindow { border-radius: var(--panel-radius); }
 .queueDrawer { width: min(440px,100%); padding: max(24px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom)); gap: 14px; }
 .queueHeader { margin: 0; padding-bottom: 12px; }
 .queueHeader button, .modalHead button { width: 42px; height: 42px; }
 .queueList { padding: 0; }
 .queueHint { margin: 26px auto; font-size: 14px; color: var(--text-secondary); }
-.queueRow { padding: 7px; gap: 0; border-radius: 16px; }
+.queueRow { padding: 7px; gap: 0; border-radius: var(--panel-radius); }
 .queueRow > .btnControlIcon { width: clamp(35px,10vw,44px); height: 44px; padding: 0; display: grid; place-items: center; }
-.queueRow > button:last-child { color: #bcd9ff; }
-.queuedTrack, .queuedNow { border: none; background: none; display: flex; align-items: center; text-align: left; gap: 10px; cursor: pointer; color: #fff; }
-.queuedNow { background: linear-gradient(120deg,#ff926324,#ae95ff1f); border: 1px solid #ffffff15; border-radius: 19px; padding: 15px; }
+.queueRow > button:last-child { color: var(--accent); }
+.queuedTrack, .queuedNow { border: none; background: none; display: flex; align-items: center; text-align: left; gap: 10px; cursor: pointer; color: var(--text-primary); }
+.queuedNow { background: var(--accent-glow); border: 1px solid var(--line); border-radius: var(--panel-radius); padding: 15px; }
 .queuedTrack, .queuedNow span, .queuedTrack span { flex: 1; min-width: 0; }
-.queuedNow img, .queuedTrack img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
+.queuedNow img, .queuedTrack img { width: 44px; height: 44px; border-radius: var(--art-radius); object-fit: cover; }
 .queuedNow img { width: 59px; height: 59px; }
-.queuedNow span,.queuedTrack span, .queuedNow strong, .queuedTrack strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: #cec6db; }
-.queuedNow strong, .queuedTrack strong { display: block; color: #fff; font-size: 15px; margin-block: 4px; }
-.queuedNow small { color: #ffad97; font-weight: 600; }
+.queuedNow span,.queuedTrack span, .queuedNow strong, .queuedTrack strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--text-secondary); }
+.queuedNow strong, .queuedTrack strong { display: block; color: var(--text-primary); font-size: 15px; margin-block: 4px; }
+.queuedNow small { color: var(--accent); font-weight: 600; }
 
-.cyberPlayer { bottom: 12px; inset-inline: 16px; width: auto; border-radius: 28px; }
+.cyberPlayer { bottom: 12px; inset-inline: 16px; width: auto; border-radius: var(--panel-radius); }
 .btnPlayMain { width: 43px; height: 43px; }
 @media (min-width: 769px) {
   .mobileExpandedSheet[open] { display: flex; }
@@ -573,21 +573,21 @@
   .cyberPlayer { display: none; }
   .mobileMiniPlayer {
     position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; height: 68px;
-    border-radius: 23px; padding: 0 10px; overflow: hidden;
+    border-radius: var(--panel-radius); padding: 0 10px; overflow: hidden;
   }
-  .miniPlayerTrackInfo, .miniPlayerBtn, .miniPlayerPlayBtn { display: flex; align-items: center; border: 0; color: white; background: none; cursor: pointer; }
+  .miniPlayerTrackInfo, .miniPlayerBtn, .miniPlayerPlayBtn { display: flex; align-items: center; border: 0; color: var(--text-primary); background: none; cursor: pointer; }
   .miniPlayerTrackInfo { gap: 11px; flex: 1; min-width: 0; text-align: left; height: 100%; }
-  .miniPlayerArt { flex: none; width: 46px; height: 46px; object-fit: cover; border-radius: 14px; }
+  .miniPlayerArt { flex: none; width: 46px; height: 46px; object-fit: cover; border-radius: var(--art-radius); }
   .miniPlayerMeta { min-width: 0; }
   .miniPlayerMeta strong, .miniPlayerMeta small { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
   .miniPlayerMeta strong { font-size: 14px; }
-  .miniPlayerMeta small { margin-top: 5px; color: #c3bfd1; font-size: 12px; }
+  .miniPlayerMeta small { margin-top: 5px; color: var(--text-secondary); font-size: 12px; }
   .miniPlayerControls { display: flex; gap: 2px; }
   .miniPlayerBtn, .miniPlayerPlayBtn { width: 42px; height: 44px; justify-content: center; }
-  .miniPlayerPlayBtn { background: #fff5f1; border-radius: 50%; width: 42px; height: 42px; }
+  .miniPlayerPlayBtn { background: var(--accent); border-radius: 50%; width: 42px; height: 42px; }
   .notice { position: absolute; bottom: calc(100% + 6px); }
   .modalBackdrop { padding: 0; align-items: flex-end; }
-  .modalWindow { max-height: 94dvh; width: 100%; border-radius: 28px 28px 0 0; padding: 24px 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
+  .modalWindow { max-height: 94dvh; width: 100%; border-radius: var(--panel-radius) var(--panel-radius) 0 0; padding: 24px 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
   .modalWindow input { font-size: 16px; }
 }
 @media (max-width: 360px) {
@@ -599,13 +599,13 @@
 /* Now playing */
 .mobileExpandedSheet[open] {
   position: fixed; inset: 0; width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh;
-  display: flex; flex-direction: column; border: 0; background: #100e1a; color: white; isolation: isolate;
+  display: flex; flex-direction: column; border: 0; background: var(--bg-deep); color: var(--text-primary); isolation: isolate;
   padding: calc(env(safe-area-inset-top) + 10px) 7vw calc(20px + env(safe-area-inset-bottom)); overflow-y: auto;
   animation: rise .24s cubic-bezier(.22,.72,.26,1);
 }
-.mobileExpandedSheet::backdrop { background: #0e0b15; }
-.artBackdrop { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(40px); opacity: .62; pointer-events: none; }
-.mobileExpandedSheet::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(transparent,#0b0914ed); }
+.mobileExpandedSheet::backdrop { background: var(--bg-deep); }
+.artBackdrop { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(40px); opacity: .21; pointer-events: none; }
+.mobileExpandedSheet::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(transparent,var(--bg-deep) 75%); }
 .mobileSheetHeader, .mobileSheetControlsRow, .mobileSheetToolsRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .mobileSheetHeader { max-width: 520px; margin: 0 auto; font-size: 15px; font-weight: 600; }
 .mobileSheetCloseBtn { display: grid; place-items: center; border-radius: 50%; width: 44px; height: 44px; cursor: pointer; }
@@ -614,42 +614,39 @@
 .mobileSheetArt { width: 100%; height: 100%; object-fit: cover; border-radius: 8%; box-shadow: 0 1px 0 #ffffff60 inset, 0 20px 50px #09031e61; }
 .mobileSheetMeta { width: 100%; }
 .mobileSheetMeta h2 { font-size: clamp(22px,6.6vw,32px) !important; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mobileSheetMeta p { color: #ede6f5c9 !important; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
-.mobileSheetControlsRow .btnControlIcon { width: 44px; height: 50px; color: #fff; padding: 0; }
-.mobileSheetPlayBtnMain { width: clamp(56px,17vw,74px); aspect-ratio: 1; background: #fff6f1; display: grid; place-items:center; border-radius: 50%; border: 0; cursor: pointer; }
-.mobileSheetToolsRow button { height: 45px; background: #ffffff0d; }
+.mobileSheetMeta p { color: var(--text-secondary) !important; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.mobileSheetControlsRow .btnControlIcon { width: 44px; height: 50px; color: var(--text-primary); padding: 0; }
+.mobileSheetPlayBtnMain { width: clamp(56px,17vw,74px); aspect-ratio: 1; background: var(--accent); display: grid; place-items:center; border-radius: 50%; border: 0; cursor: pointer; }
+.mobileSheetToolsRow button { height: 45px; background: var(--soft); }
 @keyframes rise { from { transform: translateY(28px); opacity: .5; } }
 @media (prefers-reduced-transparency: reduce) {
-  .mobileMiniPlayer, .modalWindow, .queueDrawer, .cyberPlayer { backdrop-filter: none; background: #242135; }
+  .mobileMiniPlayer, .modalWindow, .queueDrawer, .cyberPlayer { backdrop-filter: none; background: var(--bg-surface); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .mobileExpandedSheet button:active { transform: scale(.96); }
 }
 
-.addSearch { display: flex; width: 100%; gap: 14px; align-items: center; padding: 20px; border: 1px solid #ffcbb549; border-radius: 20px; color: #fff; background: linear-gradient(120deg,#563644,#382d57); text-align: left; cursor: pointer; font-weight: 600; }
-.addSearch svg { color: #bcd9ff; flex-shrink: 0; }
-.addSearch small { display: block; font-size: 13px; font-weight: 400; color: #eddedd; line-height: 1.4; margin-top: 5px; }
-.addLink summary { padding: 18px 4px; cursor: pointer; font-size: 14px; color: #ddd6ed; }
+.addSearch { display: flex; width: 100%; gap: 14px; align-items: center; padding: 20px; border: 1px solid var(--border-neon); border-radius: var(--panel-radius); color: var(--text-primary); background: var(--bg-elevated); text-align: left; cursor: pointer; font-weight: 600; }
+.addSearch svg { color: var(--accent); flex-shrink: 0; }
+.addSearch small { display: block; font-size: 13px; font-weight: 400; color: var(--text-secondary); line-height: 1.4; margin-top: 5px; }
+.addLink summary { padding: 18px 4px; cursor: pointer; font-size: 14px; color: var(--text-secondary); }
 .addLink section { padding: 6px; }
-.addLink small { line-height: 1.45; color: #cdc4dd; }
+.addLink small { line-height: 1.45; color: var(--text-secondary); }
 .modalWindow[aria-label="Add music"] h3 { font-size: 23px; }
-.modalWindow .dropzoneCyber { border: 1px dashed #d7cefb55; border-radius: 17px; padding: 22px 10px; background: #ffffff06; margin-bottom: 12px; }
-.modalWindow .dropzoneActive { background: #91beff1f; border-color: var(--accent); }
+.modalWindow .dropzoneCyber { border: 1px dashed var(--border-neon); border-radius: var(--panel-radius); padding: 22px 10px; background: var(--soft); margin-bottom: 12px; }
+.modalWindow .dropzoneActive { background: var(--accent-glow); border-color: var(--accent); }
 @media (max-height: 670px) and (max-width: 768px) {
   .mobileSheetArtWrap { width: min(100%, 32dvh); }
   .mobileSheetBody { gap: 8px; padding-top: 10px; }
   .mobileSheetMeta h2 { font-size: 20px !important; }
 }
-.playerTrackMeta { color: white; text-align: left; background: none; border: 0; cursor: pointer; min-width: 0; }
-.mobileMiniPlayer, .cyberPlayer, .queueDrawer, .modalWindow { background: linear-gradient(135deg,#ffffff10,transparent 58%), #151923e8; }
-.miniPlayerPlayBtn, .mobileSheetPlayBtnMain, .btnPlayMain { background: #f1f6ff; }
-.mobileSheetCloseBtn { background: #ffffff10; box-shadow: inset 0 1px #ffffff20; border: 1px solid #ffffff20; }
-.mobileSheetCloseBtn:first-child { color: white; }
-.trackTools { margin-top: 20px; margin-bottom: 12px; }
-.genres button[aria-pressed=true] { border-color: #9dc6ff4a; color: #b6d6ff; background: #679be426; }
-.modalWindow h3 { font-size: 23px; }
-.addSearch { background: linear-gradient(125deg,#2c4e79,#182948); border-color: #ffffff30; }
-.addSearch svg { color: #b8d8ff; }
-.addSearch small { color: #d3e2f5; }
-.queuedNow { background: linear-gradient(135deg,#447bbe38,#172b44); }
-.queuedNow small { color: #b8d8ff; }
+.playerTrackMeta { color: var(--text-primary); text-align: left; background: none; border: 0; cursor: pointer; min-width: 0; }
+
+.miniPlayerPlayBtn, .mobileSheetPlayBtnMain, .btnPlayMain { color: var(--on-accent); }
+.modalHead { gap:12px; }
+.modalHead button { flex-shrink:0; }
+.modalWindow { overflow-wrap:anywhere; }
+@media (max-width:460px) {
+  .trackTools h2 { font-size:17px; }
+  .trackTools { flex-wrap:wrap; }
+}

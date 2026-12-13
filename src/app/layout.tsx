@@ -1,5 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/space-grotesk/index.css";
+import "@fontsource-variable/unbounded/index.css";
+import "@fontsource-variable/playfair-display/wght-italic.css";
+import "@fontsource-variable/inter-tight/index.css";
+import "@fontsource-variable/dm-sans/index.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,7 +23,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#090b10",
+  themeColor: "#121311",
 };
 
 export default function RootLayout({
@@ -30,7 +34,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <head>
-        <link rel="apple-touch-icon" href="/apollo-icon.png" />
+        <link rel="apple-touch-icon" href="/brands/signal-cut.png" />
       </head>
       <body>
         <main className="app-container">

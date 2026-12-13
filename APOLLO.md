@@ -4,6 +4,12 @@
 
 Apollo is a personal music library and player for phones and computers. Sign in with an email address and password to build a collection from your own files and recordings you have permission to save. The music you add is what powers your home screen.
 
+## Choosing a design
+
+When you first sign in without a saved design, pick **Signal Cut**, **Soundprint** or **Solar Lyre** and tap **Use** to confirm. Apollo saves the design to your account. **Choose later** keeps Signal Cut for this visit.
+
+To switch designs, tap your initial at the top right and open **Settings → Appearance**. Each design changes the logo, typography, colors and controls throughout Apollo. Your music and artwork stay the same.
+
 ## Finding your way around
 
 Tap **apollo** at the top left to go home from a search, playlist, Favorites or Library. It clears the current search and filters, scrolls back to the top and keeps the current track playing. If a sheet is open, close it first.
@@ -43,7 +49,7 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 
 | Location | Data |
 | --- | --- |
-| Your Apollo account | Uploaded music, saved recordings, covers, favorites, play counts and an encrypted Apify connection if enabled |
+| Your Apollo account | Uploaded music, saved recordings, covers, favorites, play counts, your design and an encrypted Apify connection if enabled |
 | This browser on this device | Custom playlists, separated by account. Clearing site data may erase them. |
 | Current open session | Queue, current playback, speed, search results and an optional Yout key |
 | Device storage | Files explicitly downloaded through the browser |

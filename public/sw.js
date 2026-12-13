@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apollo-999-cache-v4';
+const CACHE_NAME = 'apollo-999-cache-v5';
 
 const urlsToCache = [
   '/',

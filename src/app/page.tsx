@@ -5,7 +5,7 @@ import { useEffect, useState, useRef, useMemo } from "react";
 import {
   House, Pencil, Play, Pause, SkipBack, SkipForward, Volume2, Upload, Music,
   Plus, X, ChevronDown, Image as ImageIcon, Search, Sparkles,
-  Radio, Heart, List, Grid, ArrowDownUp, Orbit, Library, AudioLines, Check,
+  Radio, Heart, List, Grid, ArrowDownUp, Library, AudioLines, Check,
   RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic,
   ArrowUp, ArrowDown, Trash2, User as UserIcon, LogOut,
 } from "lucide-react";
@@ -20,6 +20,7 @@ import { supabase } from "@/lib/supabase";
 import { extractAudioMetadata } from "@/lib/id3";
 import styles from "./page.module.css";
 
+import { useAppearance } from '@/components/Appearance';
 import MusicHome from '@/components/MusicHome';
 import { cover, trackArt, type Song, type Playlist } from '@/components/track-art';
 import { dailyMix } from '@/lib/daily-mix';
@@ -148,13 +149,15 @@ export default function Home() {
   const [isDraggingOverPage, setIsDraggingOverPage] = useState(false);
 
   const userId = user?.id ?? null;
+  const appearance = useAppearance(userId, user?.user_metadata?.apollo_design);
   const activeApifyAccount = userId && apifyAccount?.id === userId ? apifyAccount : undefined;
   const apifyConnected = activeApifyAccount?.connected === true;
 
   const syncUser = (nextUser: any | null) => {
     accountRef.current = nextUser?.id ?? null;
     setUser((prev: any) => {
-      if (prev?.id === nextUser?.id && prev?.email === nextUser?.email) {
+      if (prev?.id === nextUser?.id && prev?.email === nextUser?.email &&
+          prev?.user_metadata?.apollo_design === nextUser?.user_metadata?.apollo_design) {
         return prev;
       }
       return nextUser;
@@ -1047,7 +1050,7 @@ export default function Home() {
         <header ref={headerRef} className={ui.header} data-search={searchOpen || searching}>
           <div className={ui.bar}>
             <button className={ui.logo} onClick={goHome} aria-label="Apollo home" title="Home">
-              <Orbit strokeWidth={2.1} aria-hidden="true"/>apollo
+              <img alt="" src={'/brands/' + appearance.design + '-header.svg'}/>
             </button>
             <nav className={ui.desktopNav} aria-label="Music navigation">{navigation}</nav>
             <div className={ui.find}>
@@ -1068,7 +1071,7 @@ export default function Home() {
             <button aria-label="View queue" title="Queue" className={ui.queue} onClick={() => setIsQueueOpen(true)}>
               <ListMusic size={22}/>{queue.length > 0 && <span>{queue.length}</span>}
             </button>
-            <button className={ui.profile} aria-label="Account" title="Account" onClick={showAccount}>
+            <button className={ui.profile} aria-label={user ? "Account settings" : "Account"} title={user ? "Settings" : "Account"} onClick={showAccount}>
               {user ? (user.user_metadata?.username?.[0] || user.email?.[0] || 'A').toUpperCase() : <UserIcon size={20}/>}
             </button>
           </div>
@@ -1224,7 +1227,7 @@ export default function Home() {
                   className={styles.miniPlayerPlayBtn} aria-label={isPlaying ? "Pause" : "Play"}
                   onClick={(e) => { e.stopPropagation(); togglePlay(); }}
                 >
-                  {isPlaying ? <Pause size={18} fill="black" /> : <Play size={18} fill="black" style={{ marginLeft: '2px' }} />}
+                  {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" style={{ marginLeft: '2px' }} />}
                 </button>
 
                 <button
@@ -1277,7 +1280,7 @@ export default function Home() {
                 </button>
 
                 <button className={styles.btnPlayMain} onClick={togglePlay} title={isPlaying ? "Pause" : "Play"}>
-                  {isPlaying ? <Pause size={22} fill="black" /> : <Play size={22} fill="black" style={{ marginLeft: '2px' }} />}
+                  {isPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />}
                 </button>
 
                 <button className={styles.btnControlIcon} onClick={nextSong} title="Next Song">
@@ -1387,7 +1390,7 @@ export default function Home() {
                   </button>
 
                   <button className={styles.mobileSheetPlayBtnMain} aria-label={isPlaying ? "Pause" : "Play"} onClick={togglePlay}>
-                    {isPlaying ? <Pause size={30} fill="black" /> : <Play size={30} fill="black" style={{ marginLeft: '4px' }} />}
+                    {isPlaying ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" style={{ marginLeft: '4px' }} />}
                   </button>
 
                   <button className={styles.btnControlIcon} aria-label="Next track" onClick={nextSong}>
@@ -1418,13 +1421,15 @@ export default function Home() {
         </>
       )}
 
+      {appearance.chooser}
+
       {/* USER AUTHENTICATION MODAL */}
       {isAuthModalOpen && (
         <div className={styles.modalBackdrop} onClick={() => setIsAuthModalOpen(false)}>
           <div role="dialog" aria-label="Account" aria-modal="true" className={styles.modalWindow} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHead}>
               <h3 className="gradient-text-flashy">
-                {user ? "Account" : authMode === 'signin' ? "Sign in to Apollo" : "Create your private account"}
+                {user ? "Settings" : authMode === 'signin' ? "Sign in to Apollo" : "Create your private account"}
               </h3>
               <button aria-label="Close dialog" className="btn-cyber-outline" style={{ padding: '0.4rem' }} onClick={() => setIsAuthModalOpen(false)}>
                 <X size={18} />
@@ -1439,11 +1444,12 @@ export default function Home() {
                 </div>
 
                 <div>
-                  <h4 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fff' }}>
+                  <h4 style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-primary)' }}>
                     {user.user_metadata?.username || user.email?.split('@')[0]}
                   </h4>
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{user.email}</p>
                 </div>
+                {appearance.settings}
                 <button className="btn-cyber-outline" aria-pressed={isPartyMode} onClick={() => setIsPartyMode(!isPartyMode)}>
                   <Radio size={16}/> Party Sync · {isPartyMode ? 'On' : 'Off'}
                 </button>
@@ -1473,7 +1479,7 @@ export default function Home() {
                 </div>
 
                 {authError && (
-                  <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'rgba(255, 0, 127, 0.15)', border: '1px solid var(--neon-pink)', borderRadius: 'var(--radius-md)', color: '#fff', fontSize: '0.85rem' }}>
+                  <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'var(--soft)', border: '1px solid var(--neon-pink)', borderRadius: 'var(--radius-md)', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
                     {authError}
                   </div>
                 )}
@@ -1955,7 +1961,7 @@ function UploadModal({
             }}
           >
             <Music size={36} style={{ color: 'var(--neon-cyan)', margin: '0 auto 0.75rem' }} />
-            <div style={{ fontWeight: 600, color: '#fff' }}>
+            <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
               {files.length > 0 
                 ? `${files.length} ${files.length === 1 ? "file" : "files"} selected`
                 : "Choose audio files"}
@@ -1984,12 +1990,12 @@ function UploadModal({
               Extracting track names & embedded cover artwork...
             </div>
           ) : parsedTracks.length > 0 && (
-            <div style={{ marginBottom: '1.2rem', maxHeight: '180px', overflowY: 'auto', background: 'rgba(5, 8, 15, 0.65)', padding: '0.75rem', borderRadius: 'var(--radius-md)', border: '1px solid rgba(255,255,255,0.08)' }}>
+            <div style={{ marginBottom: '1.2rem', maxHeight: '180px', overflowY: 'auto', background: 'var(--bg-deep)', padding: '0.75rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--line)' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--neon-pink)', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Detected Tracks ({parsedTracks.length} Songs)
               </div>
               {parsedTracks.map((item, idx) => (
-                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.4rem 0', borderBottom: idx < parsedTracks.length - 1 ? '1px solid rgba(255,255,255,0.05)' : 'none' }}>
+                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.4rem 0', borderBottom: idx < parsedTracks.length - 1 ? '1px solid var(--line)' : 'none' }}>
                   {item.coverPreviewUrl ? (
                     <img src={item.coverPreviewUrl} alt="Cover" style={{ width: '36px', height: '36px', borderRadius: '6px', objectFit: 'cover' }} />
                   ) : (
@@ -1998,7 +2004,7 @@ function UploadModal({
                     </div>
                   )}
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {item.title}
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -2006,7 +2012,7 @@ function UploadModal({
                     </div>
                   </div>
                   {item.coverBlob && (
-                    <span style={{ fontSize: '0.65rem', background: 'rgba(0, 240, 255, 0.15)', color: 'var(--neon-cyan)', padding: '0.15rem 0.45rem', borderRadius: '10px', border: '1px solid rgba(0, 240, 255, 0.3)' }}>
+                    <span style={{ fontSize: '0.65rem', background: 'var(--accent-glow)', color: 'var(--neon-cyan)', padding: '0.15rem 0.45rem', borderRadius: '10px', border: '1px solid var(--border-neon)' }}>
                       Own Cover
                     </span>
                   )}
@@ -2085,8 +2091,8 @@ function UploadModal({
 
           {/* LIVE BATCH UPLOAD PROGRESS BAR */}
           {isUploading && uploadProgress.total > 0 && (
-            <div style={{ marginBottom: '1.2rem', padding: '1rem', background: 'rgba(0, 240, 255, 0.08)', borderRadius: 'var(--radius-md)', border: '1px solid var(--neon-cyan)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 700, color: '#fff', marginBottom: '0.5rem' }}>
+            <div style={{ marginBottom: '1.2rem', padding: '1rem', background: 'var(--accent-glow)', borderRadius: 'var(--radius-md)', border: '1px solid var(--neon-cyan)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
                 <span>Uploading Tracks ({uploadProgress.completed} / {uploadProgress.total})</span>
                 <span style={{ color: 'var(--neon-pink)' }}>{Math.round((uploadProgress.completed / uploadProgress.total) * 100)}%</span>
               </div>
@@ -2099,7 +2105,7 @@ function UploadModal({
               </div>
               
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                Uploading: <span style={{ color: '#fff', fontWeight: 600 }}>{uploadProgress.currentName}</span>
+                Uploading: <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{uploadProgress.currentName}</span>
               </div>
             </div>
           )}
