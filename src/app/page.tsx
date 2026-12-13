@@ -1162,47 +1162,50 @@ export default function Home() {
           </section>}
           </div>
         </div>
-        <nav className={ui.dock} aria-label="Music navigation">{navigation}</nav>
+        <div className={ui.bottomBar}>
+          {currentSong && (
+            <div className={styles.mobileMiniPlayer}>
+              <PlaybackTime mode="mini" audio={audioRef} />
+              <button type="button" className={styles.miniPlayerTrackInfo} aria-label="Open Now Playing"
+                onClick={() => setIsMobilePlayerExpanded(true)}>
+                <img {...trackArt(currentSong)} alt="" className={styles.miniPlayerArt} />
+                <span className={styles.miniPlayerMeta}>
+                  <strong>{currentSong.title}</strong>
+                  <small>{currentSong.artist}</small>
+                </span>
+              </button>
+              <div className={styles.miniPlayerControls}>
+                <button
+                  className={styles.miniPlayerBtn} aria-label="Favorite" aria-pressed={favorites.has(currentSong.id)}
+                  onClick={(e) => { e.stopPropagation(); toggleLike(currentSong.id); }}
+                  style={{ color: likedSongIds.includes(currentSong.id) ? 'var(--neon-pink)' : 'var(--text-muted)' }}
+                >
+                  <Heart size={20} fill={likedSongIds.includes(currentSong.id) ? 'var(--neon-pink)' : 'none'} />
+                </button>
+
+                <button
+                  className={styles.miniPlayerPlayBtn} aria-label={isPlaying ? "Pause" : "Play"}
+                  onClick={(e) => { e.stopPropagation(); togglePlay(); }}
+                >
+                  {isPlaying ? <Pause size={18} fill="black" /> : <Play size={18} fill="black" style={{ marginLeft: '2px' }} />}
+                </button>
+
+                <button
+                  className={styles.miniPlayerBtn} aria-label="Next track"
+                  onClick={(e) => { e.stopPropagation(); nextSong(); }}
+                >
+                  <SkipForward size={20} fill="currentColor" />
+                </button>
+              </div>
+            </div>
+          )}
+          <nav className={ui.dock} aria-label="Music navigation">{navigation}</nav>
+          {notice && <div role="status" className={styles.notice}>{notice}</div>}
+        </div>
       </div>
 
       {currentSong && (
         <>
-          {/* Mobile Mini Player Bar */}
-          <div className={styles.mobileMiniPlayer}>
-            <PlaybackTime mode="mini" audio={audioRef} />
-            <button type="button" className={styles.miniPlayerTrackInfo} aria-label="Open Now Playing"
-              onClick={() => setIsMobilePlayerExpanded(true)}>
-              <img {...trackArt(currentSong)} alt="" className={styles.miniPlayerArt} />
-              <span className={styles.miniPlayerMeta}>
-                <strong>{currentSong.title}</strong>
-                <small>{currentSong.artist}</small>
-              </span>
-            </button>
-            <div className={styles.miniPlayerControls}>
-              <button 
-                className={styles.miniPlayerBtn} aria-label="Favorite" aria-pressed={favorites.has(currentSong.id)}
-                onClick={(e) => { e.stopPropagation(); toggleLike(currentSong.id); }}
-                style={{ color: likedSongIds.includes(currentSong.id) ? 'var(--neon-pink)' : 'var(--text-muted)' }}
-              >
-                <Heart size={20} fill={likedSongIds.includes(currentSong.id) ? 'var(--neon-pink)' : 'none'} />
-              </button>
-
-              <button 
-                className={styles.miniPlayerPlayBtn} aria-label={isPlaying ? "Pause" : "Play"}
-                onClick={(e) => { e.stopPropagation(); togglePlay(); }}
-              >
-                {isPlaying ? <Pause size={18} fill="black" /> : <Play size={18} fill="black" style={{ marginLeft: '2px' }} />}
-              </button>
-
-              <button 
-                className={styles.miniPlayerBtn} aria-label="Next track"
-                onClick={(e) => { e.stopPropagation(); nextSong(); }}
-              >
-                <SkipForward size={20} fill="currentColor" />
-              </button>
-            </div>
-          </div>
-
           {/* Desktop Cyberdeck Player Bar */}
           <div className={styles.cyberPlayer}>
 
@@ -1618,7 +1621,6 @@ export default function Home() {
         />
       )}
 
-      {notice && <div role="status" className={styles.notice}>{notice}</div>}
       <audio 
         ref={audioRef}
         preload="auto"

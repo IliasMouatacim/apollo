@@ -572,8 +572,8 @@
   .trackTools h2 { font-size: 22px; }
   .cyberPlayer { display: none; }
   .mobileMiniPlayer {
-    position: fixed; z-index: 98; display: flex; align-items: center; gap: 4px; inset-inline: 12px; height: 68px;
-    bottom: calc(84px + env(safe-area-inset-bottom, 0px)); border-radius: 23px; padding: 0 10px; overflow: hidden;
+    position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; height: 68px;
+    border-radius: 23px; padding: 0 10px; overflow: hidden;
   }
   .miniPlayerTrackInfo, .miniPlayerBtn, .miniPlayerPlayBtn { display: flex; align-items: center; border: 0; color: white; background: none; cursor: pointer; }
   .miniPlayerTrackInfo { gap: 11px; flex: 1; min-width: 0; text-align: left; height: 100%; }
@@ -585,7 +585,7 @@
   .miniPlayerControls { display: flex; gap: 2px; }
   .miniPlayerBtn, .miniPlayerPlayBtn { width: 42px; height: 44px; justify-content: center; }
   .miniPlayerPlayBtn { background: #fff5f1; border-radius: 50%; width: 42px; height: 42px; }
-  .notice { bottom: calc(165px + env(safe-area-inset-bottom, 0px)); }
+  .notice { position: absolute; bottom: calc(100% + 6px); }
   .modalBackdrop { padding: 0; align-items: flex-end; }
   .modalWindow { max-height: 94dvh; width: 100%; border-radius: 28px 28px 0 0; padding: 24px 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
   .modalWindow input { font-size: 16px; }

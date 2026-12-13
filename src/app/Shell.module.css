@@ -19,6 +19,7 @@
 .desktopNav button[aria-current], .desktopNav button:hover { color: white; background: #ffffff10; }
 .desktopNav button[aria-current] svg { color: #9dcaff; }
 .desktopNav .searchTab, .dock { display: none; }
+.bottomBar { display: contents; }
 .find { margin-left: auto; width: clamp(190px,21vw,370px); height: 44px; display: flex; align-items: center; gap: 10px; padding-inline: 16px 6px; border: 1px solid #ffffff15; border-radius: 24px; background: #15181f; }
 .find svg { color: #949bac; flex-shrink: 0; }
 .find input { width: 100%; min-width: 0; font-size: 14px; color: white; border: 0; background: transparent; outline: none; }
@@ -32,7 +33,7 @@
 .bar .add { display: flex; gap: 6px; font-size: 14px; font-weight: 600; padding: 0 17px; background: #1b1e26; border: 1px solid #ffffff18; border-radius: 24px; }
 .bar .queue:hover, .bar .add:hover, .lists button:hover, .actions button:hover { background-color: #2e343f; color: white; }
 .scroll { overflow: auto; overscroll-behavior-y: contain; flex: 1; min-height: 0; padding-bottom: 50px; }
-.scroll[data-playing=true] { padding-bottom: 136px; }
+@media (min-width: 769px) { .scroll[data-playing=true] { padding-bottom: 136px; } }
 .page { padding-top: 6px; }
 .collection { display: flex; align-items: center; gap: clamp(20px,3vw,50px); padding: 32px 4%; border-radius: 24px; background: radial-gradient(ellipse at 10% 110%,#294672,#101828 70%); }
 .collection h1 { font-size: clamp(36px,4vw,70px); letter-spacing: -.065em; margin-bottom: 6px; overflow-wrap: anywhere; }
@@ -106,10 +107,17 @@
   .header[data-search=true] .find { display: flex; order: 4; width: 100%; margin: 0 0 5px; height: 47px; }
   .find input { font-size: 16px; }
   .page { padding-top: 3px; }
-  .scroll { padding-bottom: calc(105px + env(safe-area-inset-bottom)); }
-  .scroll[data-playing=true] { padding-bottom: calc(176px + env(safe-area-inset-bottom)); }
-  .dock { position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 95;
-    display: flex; height: 66px; padding: 5px; background: linear-gradient(150deg,#ffffff13,#ffffff02),#151923d9;
+  .scroll { padding-bottom: 16px; }
+  /* Reserve the footer's actual height so scrolling content ends above the controls. */
+  .bottomBar {
+    position: relative;
+    z-index: 95;
+    display: grid;
+    flex: none;
+    gap: 6px;
+    padding: 6px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .dock { display: flex; height: 66px; padding: 5px; background: linear-gradient(150deg,#ffffff13,#ffffff02),#151923d9;
     border-radius: 36px; border: 1px solid #ffffff24; box-shadow: inset 0 1px #ffffff29,0 8px 26px #0006;
     -webkit-backdrop-filter: blur(26px) saturate(170%); backdrop-filter: blur(26px) saturate(170%); }
   .dock button { flex: 1; flex-direction: column; height: 100%; padding: 0; font-size: 10px; gap: 5px; border-radius: 32px; color: #bcc3d2; }
