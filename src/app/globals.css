@@ -81,6 +81,21 @@
   --radius-md: var(--art-radius); --radius-lg: var(--panel-radius); --radius-xl: var(--panel-radius); --radius-full: 999px;
   --shadow-neon: 0 8px 28px #00000020;
 }
+[data-design="miami-vibe"] {
+  color-scheme: dark;
+  --bg-deep: #130d28; --bg-surface: #241640; --bg-elevated: #352058;
+  --accent: #ff84b4; --on-accent: #240e32; --accent-bright: #ffb799;
+  --text-primary: #fff5fa; --text-secondary: #e2cfee; --text-muted: #bcaad6;
+  --border-glass: #533975; --danger: #ff9a90;
+  --header: #130d28; --header-ink: #fff5fa; --header-action: #69f2e7;
+  --neon-cyan: #69f2e7; --neon-violet: #c29aff; --neon-amber: #ffbe75;
+  --body: 'DM Sans Variable', sans-serif;
+  --display: 'Inter Tight Variable', sans-serif; --display-style: italic; --display-weight: 900;
+  --control-radius: 999px; --panel-radius: 24px; --art-radius: 14px;
+  --mark: url(/brands/miami-vibe-mark.svg);
+  --bay: url(/brands/miami-vibe-bay.svg);
+  --sunset: linear-gradient(115deg,#ffbe75,#ff84ad 60%,#ff74cc);
+}
 * { box-sizing: border-box; padding: 0; margin: 0; }
 html, body { height: 100%; width: 100%; overflow: hidden; background: var(--bg-deep); color: var(--text-primary); font-family: var(--body); -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; }

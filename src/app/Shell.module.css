@@ -189,3 +189,15 @@
   .actions { gap:6px; }
   .actions button { padding:0 12px; }
 }
+
+:global([data-design="miami-vibe"]) .shell {
+  background:radial-gradient(ellipse at 87% 35%,#39174c80,transparent 58%),var(--bg-deep);
+}
+:global([data-design="miami-vibe"]) .collection {
+  background:linear-gradient(110deg,#261440 22%,#25143380 83%), var(--bay) right 55%/max(58%,430px) auto no-repeat var(--bg-surface);
+}
+:global([data-design="miami-vibe"]) .dock button[aria-current],
+:global([data-design="miami-vibe"]) .actions button:first-child { background:var(--sunset); }
+:global([data-design="miami-vibe"]) .desktopNav button[aria-current],
+:global([data-design="miami-vibe"]) .desktopNav button[aria-current] svg { color:var(--neon-cyan); }
+:global([data-design="miami-vibe"]) .find:focus-within { border-color:var(--neon-cyan); }

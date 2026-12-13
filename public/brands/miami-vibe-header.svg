@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 100">
+  <defs>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff5a9"/><stop offset=".45" stop-color="#ff995c"/><stop offset="1" stop-color="#ff3099"/>
+    </linearGradient>
+    <clipPath id="disc"><circle cx="50" cy="50" r="48"/></clipPath>
+  </defs>
+  <g clip-path="url(#disc)">
+    <path fill="url(#sun)" fill-rule="evenodd" d="M0 0h100v47H71v3h29v9H70v4h30v8H0v-8h32v-4H0v-9h32v-3H0Z M38 24Q38 20 42 22L74 40Q78 42 74 45L42 64Q38 66 38 62Z"/>
+    <path fill="#59f8f2" d="M0 76Q21 69 47 76T100 74V83Q74 91 47 83T0 85Z M0 89Q21 82 47 89T100 87V100H0Z"/>
+  </g>
+  <g transform="translate(108 20)"><defs>
+    <linearGradient id="ink" x2="0" y2="1">
+      <stop stop-color="#fffbe1"/><stop offset=".49" stop-color="#ffdab6"/><stop offset=".51" stop-color="#ff9699"/><stop offset="1" stop-color="#ff54ad"/>
+    </linearGradient>
+    <path id="letters" fill-rule="evenodd" d="
+      M0 54 15 0H39L48 54H32L31 46H18L21 34H30L27 12H26L15 54Z
+      M51 54V0H77Q93 0 93 16V23Q93 39 77 39H66V54Z M66 12V27H73Q78 27 78 22V17Q78 12 73 12Z
+      M96 20Q96 0 116 0H121Q141 0 141 20V34Q141 54 121 54H116Q96 54 96 34Z M111 19V35Q111 42 118.5 42T126 35V19Q126 12 118.5 12T111 19Z
+      M146 0H161V41H181V54H146Z M185 0H200V41H220V54H185Z
+      M222 20Q222 0 242 0H247Q267 0 267 20V34Q267 54 247 54H242Q222 54 222 34Z M237 19V35Q237 42 244.5 42T252 35V19Q252 12 244.5 12T237 19Z"/>
+  </defs>
+  <g transform="translate(14 1) skewX(-13)">
+    <use href="#letters" y="4" fill="#42e8f4"/>
+    <use href="#letters" fill="url(#ink)" stroke="#211438" stroke-width="1.5" stroke-linejoin="round"/>
+  </g></g>
+</svg>

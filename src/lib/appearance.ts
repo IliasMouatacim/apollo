@@ -5,6 +5,7 @@ export const designs = {
   roomtone: { name: 'Roomtone', background: '#F4E6D9', header: '#EBD4C6' },
   'tape-tail': { name: 'Tape Tail', background: '#27102D', header: '#3D1B47' },
   'sound-creature': { name: 'Sound Creature', background: '#BBE6D5', header: '#DCF4E8' },
+  'miami-vibe': { name: 'Miami Vibe', background: '#130D28', header: '#130D28' },
 } as const;
 
 export type Design = keyof typeof designs;

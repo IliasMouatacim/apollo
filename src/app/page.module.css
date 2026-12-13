@@ -650,3 +650,10 @@
   .trackTools h2 { font-size:17px; }
   .trackTools { flex-wrap:wrap; }
 }
+
+:global([data-design="miami-vibe"]) .miniPlayerPlayBtn,
+:global([data-design="miami-vibe"]) .mobileSheetPlayBtnMain,
+:global([data-design="miami-vibe"]) .btnPlayMain { background:var(--sunset); }
+:global([data-design="miami-vibe"]) .mobileExpandedSheet::before {
+  background:linear-gradient(155deg,#51247066,transparent 36%,var(--bg-deep) 73%),radial-gradient(ellipse at 100% 20%,#e6489466,transparent 58%);
+}

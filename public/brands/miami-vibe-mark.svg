@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff5a9"/><stop offset=".45" stop-color="#ff995c"/><stop offset="1" stop-color="#ff3099"/>
+    </linearGradient>
+    <clipPath id="disc"><circle cx="50" cy="50" r="48"/></clipPath>
+  </defs>
+  <g clip-path="url(#disc)">
+    <path fill="url(#sun)" fill-rule="evenodd" d="M0 0h100v47H71v3h29v9H70v4h30v8H0v-8h32v-4H0v-9h32v-3H0Z M38 24Q38 20 42 22L74 40Q78 42 74 45L42 64Q38 66 38 62Z"/>
+    <path fill="#59f8f2" d="M0 76Q21 69 47 76T100 74V83Q74 91 47 83T0 85Z M0 89Q21 82 47 89T100 87V100H0Z"/>
+  </g>
+</svg>

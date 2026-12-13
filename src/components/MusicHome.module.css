@@ -136,3 +136,33 @@
 
 :global([data-design="signal-cut"]) .hero h1 { text-transform: uppercase; }
 :global([data-design="signal-cut"]) .kicker, .rank { font-family:ui-monospace, monospace; }
+
+:global([data-design="miami-vibe"]) .hero {
+  background:#21133e; border-color:#66356e;
+}
+:global([data-design="miami-vibe"]) .hero::before { content:none; }
+:global([data-design="miami-vibe"]) .motif {
+  position:absolute; inset:0 0 0 auto; transform:none; height:100%; width:78%; margin:0;
+  background:linear-gradient(90deg,#21133e 1%,#21133ee8 14%,#21133e99 36%,transparent 54%), var(--bay) right center/cover no-repeat;
+}
+:global([data-design="miami-vibe"]) .heroText { text-shadow:0 1px 5px #1c0b38; }
+:global([data-design="miami-vibe"]) .heading h2 { letter-spacing:-.025em; word-spacing:.05em; }
+:global([data-design="miami-vibe"]) .hero h1 {
+  color:#fff5da; letter-spacing:-.035em; text-shadow:0 .04em #e44990, 0 .075em #621e76;
+}
+:global([data-design="miami-vibe"]) .kicker,
+:global([data-design="miami-vibe"]) .kicker svg,
+:global([data-design="miami-vibe"]) .heading button { color:var(--neon-cyan); }
+:global([data-design="miami-vibe"]) .hero .primary {
+  background:var(--sunset); box-shadow:0 4px 20px #ff548b40; border:none;
+}
+:global([data-design="miami-vibe"]) .hero .primary:hover { filter:brightness(1.1); }
+@media (max-width:768px) {
+  :global([data-design="miami-vibe"]) .hero {
+    justify-content:flex-end; padding-top:clamp(122px,37vw,215px);
+  }
+  :global([data-design="miami-vibe"]) .motif {
+    width:100%; height:clamp(180px,54vw,315px);
+    background:linear-gradient(transparent 51%,#21133edb 82%,#21133e 100%), var(--bay) center/cover no-repeat;
+  }
+}

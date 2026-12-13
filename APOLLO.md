@@ -6,7 +6,7 @@ Apollo is a personal music library and player for phones and computers. Sign in 
 
 ## Choosing a design
 
-When you first sign in without a saved design, pick **Signal Cut**, **Soundprint**, **Solar Lyre**, **Roomtone**, **Tape Tail** or **Sound Creature** and tap **Use** to confirm. Apollo saves the design to your account. **Choose later** keeps Signal Cut for this visit.
+When you first sign in without a saved design, pick **Signal Cut**, **Soundprint**, **Solar Lyre**, **Roomtone**, **Tape Tail**, **Sound Creature** or **Miami Vibe** and tap **Use** to confirm. Apollo saves the design to your account. **Choose later** keeps Signal Cut for this visit.
 
 To switch designs, tap your initial at the top right and open **Settings → Appearance**. Each design changes the logo, typography, colors and controls throughout Apollo. Your music and artwork stay the same.
 
