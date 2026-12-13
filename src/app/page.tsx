@@ -90,7 +90,7 @@ export default function Home() {
   const [user, setUser] = useState<any | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'forgot' | 'recovery'>('signin');
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
   const [authUsername, setAuthUsername] = useState("");
@@ -214,7 +214,13 @@ export default function Home() {
     });
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') {
+      if (event === 'PASSWORD_RECOVERY') {
+        syncUser(session?.user ?? null);
+        setAuthMode('recovery');
+        setAuthPassword('');
+        setAuthError(null);
+        setIsAuthModalOpen(true);
+      } else if (event === 'SIGNED_OUT') {
         syncUser(null);
       } else if (session?.user) {
         syncUser(session.user);
@@ -302,7 +308,7 @@ export default function Home() {
     setAuthError(null);
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: authEmail,
+        email: authEmail.trim(),
         password: authPassword,
       });
       
@@ -325,16 +331,21 @@ export default function Home() {
     setAuthError(null);
     try {
       const { data, error } = await supabase.auth.signUp({
-        email: authEmail,
+        email: authEmail.trim(),
         password: authPassword,
         options: {
           emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : 'https://apollo-sepia.vercel.app',
           data: {
-            username: authUsername || authEmail.split('@')[0],
+            username: authUsername || authEmail.trim().split('@')[0],
           },
         },
       });
       if (error) throw error;
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setAuthMode('signin');
+        setAuthError('An account with this email already exists. Sign in or reset your password.');
+        return;
+      }
       if (data.session?.user) {
         syncUser(data.session.user);
         setIsAuthModalOpen(false);
@@ -344,6 +355,42 @@ export default function Home() {
       }
     } catch (err: any) {
       setAuthError(err?.message || "Failed to create account.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(authEmail.trim(), {
+        redirectTo: typeof window !== 'undefined' ? window.location.origin : 'https://apollo-sepia.vercel.app',
+      });
+      if (error) throw error;
+      setAuthMode('signin');
+      setAuthError('Password reset link sent. Check your email to choose a new password.');
+    } catch (err: any) {
+      setAuthError(err?.message || "Failed to send password reset email.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: authPassword });
+      if (error) throw error;
+      setAuthPassword('');
+      setAuthError(null);
+      setAuthMode('signin');
+      setIsAuthModalOpen(false);
+    } catch (err: any) {
+      setAuthError(err?.message || "Failed to update password.");
     } finally {
       setAuthLoading(false);
     }
@@ -1439,14 +1486,43 @@ export default function Home() {
           <div role="dialog" aria-label="Account" aria-modal="true" className={styles.modalWindow} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHead}>
               <h3 className="gradient-text-flashy">
-                {user ? "Settings" : authMode === 'signin' ? "Sign in to Apollo" : "Create your private account"}
+                {authMode === 'recovery' ? "Set a new password" : user ? "Settings" : authMode === 'signin' ? "Sign in to Apollo" : authMode === 'forgot' ? "Reset your password" : "Create your private account"}
               </h3>
               <button aria-label="Close dialog" className="btn-cyber-outline" style={{ padding: '0.4rem' }} onClick={() => setIsAuthModalOpen(false)}>
                 <X size={18} />
               </button>
             </div>
 
-            {user ? (
+            {authMode === 'recovery' ? (
+              <div>
+                {authError && (
+                  <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'var(--soft)', border: '1px solid var(--neon-pink)', borderRadius: 'var(--radius-md)', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
+                    {authError}
+                  </div>
+                )}
+
+                <form onSubmit={handleUpdatePassword}>
+                  <div style={{ marginBottom: '1.5rem' }}>
+                    <label htmlFor="auth-new-password" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>New Password</label>
+                    <input
+                      id="auth-new-password"
+                      type="password"
+                      className="input-cyber"
+                      placeholder="••••••••••••"
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      minLength={8}
+                      autoComplete="new-password"
+                      required
+                    />
+                  </div>
+
+                  <button type="submit" className="btn-neon" style={{ width: '100%' }} disabled={authLoading}>
+                    {authLoading ? "Please wait..." : "Save new password"}
+                  </button>
+                </form>
+              </div>
+            ) : user ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', textAlign: 'center', padding: '1rem 0' }}>
                 <div className={styles.userAvatarWrap} style={{ width: '64px', height: '64px', margin: '0 auto', fontSize: '1.6rem' }}>
                   {user.user_metadata?.username?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "I"}
@@ -1473,20 +1549,22 @@ export default function Home() {
               </div>
             ) : (
               <div>
-                <div className={styles.authTabs}>
-                  <button 
-                    className={`${styles.authTab} ${authMode === 'signin' ? styles.authTabActive : ''}`}
-                    onClick={() => { setAuthMode('signin'); setAuthError(null); }}
-                  >
-                    Sign In
-                  </button>
-                  <button 
-                    className={`${styles.authTab} ${authMode === 'signup' ? styles.authTabActive : ''}`}
-                    onClick={() => { setAuthMode('signup'); setAuthError(null); }}
-                  >
-                    Register Account
-                  </button>
-                </div>
+                {(authMode === 'signin' || authMode === 'signup') && (
+                  <div className={styles.authTabs}>
+                    <button 
+                      className={`${styles.authTab} ${authMode === 'signin' ? styles.authTabActive : ''}`}
+                      onClick={() => { setAuthMode('signin'); setAuthError(null); }}
+                    >
+                      Sign In
+                    </button>
+                    <button 
+                      className={`${styles.authTab} ${authMode === 'signup' ? styles.authTabActive : ''}`}
+                      onClick={() => { setAuthMode('signup'); setAuthError(null); }}
+                    >
+                      Register Account
+                    </button>
+                  </div>
+                )}
 
                 {authError && (
                   <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'var(--soft)', border: '1px solid var(--neon-pink)', borderRadius: 'var(--radius-md)', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
@@ -1494,7 +1572,7 @@ export default function Home() {
                   </div>
                 )}
 
-                <form onSubmit={authMode === 'signin' ? handleSignIn : handleSignUp}>
+                <form onSubmit={authMode === 'signin' ? handleSignIn : authMode === 'forgot' ? handleForgotPassword : handleSignUp}>
                   {authMode === 'signup' && (
                     <div style={{ marginBottom: '1rem' }}>
                       <label htmlFor="auth-username" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Username</label>
@@ -1524,24 +1602,50 @@ export default function Home() {
                     />
                   </div>
 
-                  <div style={{ marginBottom: '1.5rem' }}>
-                    <label htmlFor="auth-password" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Password</label>
-                    <input 
-                      id="auth-password"
-                      type="password" 
-                      className="input-cyber" 
-                      placeholder="••••••••••••" 
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      minLength={8}
-                      autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
-                      required
-                    />
-                  </div>
+                  {authMode !== 'forgot' && (
+                    <div style={{ marginBottom: '1.5rem' }}>
+                      <label htmlFor="auth-password" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Password</label>
+                      <input 
+                        id="auth-password"
+                        type="password" 
+                        className="input-cyber" 
+                        placeholder="••••••••••••" 
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        minLength={8}
+                        autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                        required
+                      />
+                    </div>
+                  )}
 
                   <button type="submit" className="btn-neon" style={{ width: '100%' }} disabled={authLoading}>
-                    {authLoading ? "Authenticating..." : authMode === 'signin' ? "Sign in" : "Create private account"}
+                    {authLoading ? "Please wait..." : authMode === 'signin' ? "Sign in" : authMode === 'forgot' ? "Send reset link" : "Create private account"}
                   </button>
+
+                  {authMode === 'signin' && (
+                    <div style={{ marginTop: '0.85rem', textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => { setAuthMode('forgot'); setAuthError(null); }}
+                        style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.8rem', cursor: 'pointer', textDecoration: 'underline' }}
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                  )}
+
+                  {authMode === 'forgot' && (
+                    <div style={{ marginTop: '0.85rem', textAlign: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => { setAuthMode('signin'); setAuthError(null); }}
+                        style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.8rem', cursor: 'pointer', textDecoration: 'underline' }}
+                      >
+                        Back to sign in
+                      </button>
+                    </div>
+                  )}
                 </form>
               </div>
             )}
