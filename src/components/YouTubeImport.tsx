@@ -8,7 +8,7 @@ export type ConversionCredentials = { useApify: true; title: string } | { youtKe
 
 export async function convert(
   canonical: string, signal: AbortSignal, provider?: ConversionCredentials,
-  onProgress?: (message: string) => void,
+  onProgress?: (message: string) => void, onRun?: (id: string) => void,
 ) {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('Sign in to import audio.');
@@ -48,6 +48,7 @@ export async function convert(
     const blob = await response.blob();
     if (!blob.size || !blob.type.startsWith('audio/mpeg')) throw new Error('Apollo did not receive an MP3.');
     const name = decodeURIComponent(response.headers.get('X-Apollo-Filename') || 'YouTube audio.mp3');
+    if (runId) onRun?.(runId);
     return new File([blob], name, { type: 'audio/mpeg' });
   } catch (error) {
     if (runId) void request({ apifyRunId: runId, cancelApify: true }, 15000, true).catch(() => {});

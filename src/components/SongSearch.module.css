@@ -24,3 +24,14 @@
   .track strong { font-size: 15px; }
   .results img { width: 74px; }
 }
+.save {
+  display:flex; gap:12px; align-items:center; padding:12px 15px; margin-bottom:12px;
+  background:var(--bg-surface); color:var(--text-secondary);
+  border:1px solid var(--border-glass); border-radius:var(--panel-radius); font-size:14px;
+}
+.save div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.save strong { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:var(--text-primary); margin-bottom:3px; }
+.save > svg { color:var(--accent); }
+.save[role=alert] > svg { color:var(--danger); }
+.save button { width:44px; height:44px; }
+.actions [role=status] { font-size:14px; color:var(--accent); font-weight:600; }

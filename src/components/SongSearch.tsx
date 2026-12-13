@@ -6,43 +6,27 @@ import { supabase } from '@/lib/supabase';
 import type { Recording } from '@/lib/song-search';
 import { convert } from './YouTubeImport';
 import styles from './SongSearch.module.css';
-
-async function saveRecording(userId: string, track: Recording, file: File) {
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session || session.user.id !== userId) throw new Error('Sign in again to save this recording.');
-  const path = userId + '/music/' + crypto.randomUUID() + '.mp3';
-  const media = supabase.storage.from('media');
-  const { error: uploadError } = await media.upload(path, file);
-  if (uploadError) throw new Error('Upload failed. Tap Save to Apollo to retry.');
-  const { error, status } = await supabase.from('songs').insert({
-    url: path, title: track.title, artist: track.artist, user_id: userId, user_email: session.user.email,
-    cover_url: 'https://i.ytimg.com/vi/' + track.id + '/mqdefault.jpg',
-  });
-  if (error) {
-    if (status >= 400 && status < 500) await media.remove([path]);
-    throw new Error('Could not confirm the save. Check your library before retrying.');
-  }
-}
+import { saveMessage, type useBackgroundSaves } from './BackgroundSaves';
+import { recordingCover } from '@/lib/background-save';
+import type { Song } from './track-art';
 
 type Props = {
-  query: string; userId: string; youtKey: string;
+  query: string; songs: Song[]; youtKey: string;
   apifyConnected: boolean; apifyChecking: boolean; apifyError?: string;
   onApifyChange: (token?: string) => Promise<void>;
-  setYoutKey: (key: string) => void; onSaved: () => void;
+  setYoutKey: (key: string) => void; saves: ReturnType<typeof useBackgroundSaves>;
 };
 
-export default function SongSearch({ query, userId, apifyConnected, apifyChecking, apifyError, onApifyChange, youtKey, setYoutKey, onSaved }: Props) {
+export default function SongSearch({ query, songs, apifyConnected, apifyChecking, apifyError, onApifyChange, youtKey, setYoutKey, saves }: Props) {
   const [changingApify, setChangingApify] = useState(false);
   const [apifyMessage, setApifyMessage] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState('');
   const [results, setResults] = useState<Recording[]>([]);
   const [status, setStatus] = useState('Searching YouTube…');
   const [retry, setRetry] = useState(0);
   const [failed, setFailed] = useState('');
   const [pending, setPending] = useState('');
   const [progress, setProgress] = useState('Preparing…');
-  const [ready, setReady] = useState<{ id: string; file: File; href: string }>();
+  const [ready, setReady] = useState<{ id: string; file: File; href: string; runId?: string }>();
   const conversion = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -71,7 +55,7 @@ export default function SongSearch({ query, userId, apifyConnected, apifyCheckin
 
   useEffect(() => () => { if (ready) URL.revokeObjectURL(ready.href); }, [ready]);
 
-  async function prepare(track: Recording, save: boolean) {
+  async function download(track: Recording) {
     if (conversion.current) return;
     const controller = new AbortController();
     conversion.current = controller;
@@ -83,30 +67,23 @@ export default function SongSearch({ query, userId, apifyConnected, apifyCheckin
       let audio = ready;
       if (audio?.id !== track.id) {
         const provider = apifyConnected ? { useApify: true as const, title: track.title } : youtKey ? { youtKey, title: track.title, artist: track.artist } : undefined;
-        const file = await convert('https://www.youtube.com/watch?v=' + track.id, controller.signal, provider, setProgress);
+        let runId: string | undefined;
+        const file = await convert('https://www.youtube.com/watch?v=' + track.id, controller.signal, provider, setProgress, id => { runId = id; });
         if (controller.signal.aborted) return;
-        audio = { id: track.id, file, href: URL.createObjectURL(file) };
+        audio = { id: track.id, file, runId, href: URL.createObjectURL(file) };
         setReady(audio);
       }
-      if (save) {
-        setSaving(true);
-        await saveRecording(userId, track, audio.file);
-        setSaved(track.id);
-        onSaved();
-      } else {
-        const link = document.createElement('a');
-        link.href = audio.href;
-        link.download = audio.file.name;
-        document.body.append(link);
-        link.click();
-        link.remove();
-      }
+      const link = document.createElement('a');
+      link.href = audio.href;
+      link.download = audio.file.name;
+      document.body.append(link);
+      link.click();
+      link.remove();
     } catch (e) {
       if (!controller.signal.aborted) { setFailed(track.id); setStatus((e as Error).message); }
     } finally {
       conversion.current = null;
       setPending('');
-      setSaving(false);
     }
   }
 
@@ -125,6 +102,7 @@ export default function SongSearch({ query, userId, apifyConnected, apifyCheckin
   }
 
   return <section className={styles.results} aria-label="YouTube results">
+    {saves.banner(results)}
     <h2><MonitorPlay size={24} /> On YouTube</h2>
     <p>Only save audio you own or have permission to download.</p>
     {apifyChecking ? <p role="status">Checking your Apify connection…</p> :
@@ -160,23 +138,34 @@ export default function SongSearch({ query, userId, apifyConnected, apifyCheckin
     <div role="status">{!failed && status}</div>
     {!results.length && status !== 'Searching YouTube…' &&
       <button onClick={() => { setStatus('Searching YouTube…'); setRetry(n => n + 1); }}>Retry search</button>}
-    {results.map(track => <article key={track.id}>
-      <div className={styles.track}>
-        <img loading="lazy" decoding="async" alt="" src={'https://i.ytimg.com/vi/' + track.id + '/mqdefault.jpg'} />
-        <span><strong>{track.title}</strong><small>{track.artist} · {Math.floor(track.seconds / 60)}:{String(track.seconds % 60).padStart(2, '0')}</small></span>
-      </div>
-      <div className={styles.actions}>
-        {pending === track.id ? saving ? <span role="status">Saving to Apollo…</span> :
-          <><span role="status">{progress}</span><button onClick={() => conversion.current?.abort()}>Cancel</button></> : <>
-          {ready?.id === track.id ?
-            <a download={ready.file.name} href={ready.href}>Download again</a> :
-            <button disabled={!!pending || apifyChecking || changingApify} onClick={() => prepare(track, false)}><Download size={16}/>Download MP3</button>}
-          <button disabled={!!pending || apifyChecking || changingApify || saved === track.id} onClick={() => prepare(track, true)}>
-            {saved === track.id ? 'Saved' : <><Plus size={17}/>Save to Apollo</>}
-          </button>
-        </>}
-      </div>
-      {failed === track.id && <p role="alert">{status}</p>}
-    </article>)}
+    {results.map(track => {
+      const job = saves.jobs.find(item => item.id === track.id);
+      const saved = songs.some(song => song.cover_url === recordingCover(track.id));
+      const prepared = ready?.id === track.id ? ready : undefined;
+      return <article key={track.id}>
+        <div className={styles.track}>
+          <img loading="lazy" decoding="async" alt="" src={recordingCover(track.id)} />
+          <span><strong>{track.title}</strong><small>{track.artist} · {Math.floor(track.seconds / 60)}:{String(track.seconds % 60).padStart(2, '0')}</small></span>
+        </div>
+        <div className={styles.actions}>
+          {job && !job.error ? <span role="status">{saveMessage(job)}</span> : pending === track.id ?
+            <><span role="status">{progress}</span><button onClick={() => conversion.current?.abort()}>Cancel</button></> : <>
+            {ready?.id === track.id ?
+              <a download={ready.file.name} href={ready.href}>Download again</a> :
+              <button disabled={!!pending || apifyChecking || changingApify} onClick={() => download(track)}><Download size={16}/>Download MP3</button>}
+            <button disabled={!!pending || apifyChecking || changingApify || saved} onClick={() => {
+              setFailed('');
+              setStatus('');
+              void saves.save(track, apifyConnected ? { useApify: true, apifyRunId: prepared?.runId } :
+                youtKey ? { youtKey } : undefined);
+            }}>
+              {saved ? 'Saved' : <><Plus size={17}/>Save to Apollo</>}
+            </button>
+          </>}
+        </div>
+        {prepared && youtKey && !job && !apifyConnected && !saved && <p>Saving a new server copy uses one Yout credit.</p>}
+        {(job?.error || failed === track.id) && <p role="alert">{job?.error || status}</p>}
+      </article>;
+    })}
   </section>;
 }

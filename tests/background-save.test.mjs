@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { startSave, saveProgress, parseRecording, recordingCover } from '../src/lib/background-save.ts';
+import { finishApify } from '../src/lib/hosted-mp3.ts';
+
+const user = { id: 'alice', email: 'alice@example.invalid' };
+const track = { id: 'abcDEF123_-', title: 'Sample', artist: 'Apollo', seconds: 60 };
+const audio = () => Promise.resolve(new Response(new Uint8Array(512), { headers: { 'Content-Type': 'audio/mpeg' } }));
+
+function fakeDb(insertStatus = 201) {
+  const files = new Map(), songs = [], work = [];
+  const media = {
+    async upload(path, body) {
+      if (files.has(path)) return { error: { status: 409 } };
+      files.set(path, body);
+      return {};
+    },
+    async download(path) { return { data: files.get(path) }; },
+    async remove(paths) { paths.forEach(p => files.delete(p)); return {}; },
+    async update(path, body) { files.set(path, body); return {}; },
+  };
+  const db = {
+    storage: { from: name => { assert.equal(name, 'media'); return media; } },
+    from: name => {
+      assert.equal(name, 'songs');
+      const filters = {};
+      return {
+        select() { return this; },
+        eq(key, value) { filters[key] = value; return this; },
+        limit() { return { data: songs.filter(s => s.user_id === filters.user_id && s.cover_url === filters.cover_url) }; },
+        insert(row) {
+          if (insertStatus !== 201) return { error: true, status: insertStatus };
+          songs.push(row);
+          return {};
+        },
+      };
+    },
+  };
+  const start = (convert = audio, owner = user) => startSave(db, owner, track, convert, task => work.push(task));
+  return { db, files, songs, work, start };
+}
+
+test('reject invalid save input and ignore caller-supplied owner or media paths', () => {
+  for (const bad of [null, {}, { ...track, id: '../bad-path' }, { ...track, seconds: 601 }, { ...track, artist: '' }])
+    assert.equal(parseRecording(bad), null);
+  assert.deepEqual(parseRecording({ ...track, user_id: 'bob', url: 'https://example.invalid' }), track);
+});
+
+test('one independent worker per account and video, even with simultaneous submissions', async () => {
+  const { db, files, songs, work, start } = fakeDb();
+  const request = new AbortController();
+  const first = await Promise.all([start(signal => {
+    assert.notEqual(signal, request.signal);
+    assert.equal(signal.aborted, false);
+    return audio();
+  }), start()]);
+  assert.deepEqual(first, ['saving', 'saving']);
+  assert.equal(work.length, 1);
+  assert.equal(songs.length, 0);
+  assert.ok((await saveProgress(db, 'alice', track.id)).started);
+  request.abort();
+  await work.shift()();
+  assert.equal(files.size, 1);
+  assert.match(songs[0].url, /^alice\/music\/[\w-]+\.mp3$/);
+  assert.equal(songs[0].user_email, user.email);
+  assert.equal(songs[0].cover_url, recordingCover(track.id));
+  assert.equal(files.get(songs[0].url).size, 512);
+  assert.equal(await start(), 'saved');
+  assert.equal(work.length, 0);
+  assert.equal(await start(audio, { id: 'bob' }), 'saving');
+  await work.shift()();
+  assert.equal(songs[1].user_id, 'bob');
+});
+
+test('provider failures persist until an explicit retry and never insert a song', async () => {
+  const { db, work, start, songs } = fakeDb();
+  await start(async () => Response.json({ error: 'Conversion failed' }, { status: 422 }));
+  await work.shift()();
+  assert.equal((await saveProgress(db, 'alice', track.id)).error, 'Conversion failed');
+  assert.equal(songs.length, 0);
+  await start();
+  await work.shift()();
+  assert.equal(songs.length, 1);
+});
+
+test('clean up rejected uploads without deleting audio after ambiguous insert failure', async () => {
+  for (const status of [403, 502]) {
+    const { files, start, songs, work } = fakeDb(status);
+    await start();
+    await work.shift()();
+    assert.equal(songs.length, 0);
+    assert.equal([...files.keys()].some(path => path.endsWith('.mp3')), status === 502);
+  }
+});
+
+test('Apify polls one paid run to completion, including an already prepared recording', async t => {
+  let starts = 0, polls = 0;
+  const runId = 'exampleRun1234';
+  t.mock.method(globalThis, 'fetch', async url => {
+    const { pathname } = new URL(url);
+    if (pathname.startsWith('/v2/acts/')) {
+      starts++;
+      return Response.json({ data: { id: runId, status: 'READY' } });
+    }
+    if (pathname === '/v2/actor-runs/' + runId) {
+      polls++;
+      return Response.json({ data: { status: polls === 1 ? 'RUNNING' : 'SUCCEEDED', defaultDatasetId: 'dataset1234' } });
+    }
+    if (pathname.endsWith('/items')) return Response.json([{ downloadedFileUrl: 'https://api.apify.com/v2/key-value-stores/a/records/song.mp3' }]);
+    const file = new Uint8Array(512);
+    file.set([255, 251, 144, 0]);
+    return new Response(file);
+  });
+  for (const existing of [undefined, runId]) {
+    const response = await finishApify('https://www.youtube.com/watch?v=abcDEF123_-', 'apify_api_testToken12345',
+      'Sample', AbortSignal.timeout(3000), existing, 1);
+    assert.equal(response.status, 200);
+  }
+  assert.equal(starts, 1);
+  assert.equal(polls, 3);
+});

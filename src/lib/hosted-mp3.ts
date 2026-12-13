@@ -132,3 +132,20 @@ export async function apifyMp3(
     return failure('Apollo lost contact with Apify. Check your latest run before retrying.');
   }
 }
+
+// Server-side saves keep the same run through every poll. Never automatically
+// restart a paid conversion if Apify loses contact or exceeds its deadline.
+export async function finishApify(url: string, token: string, title: string, signal: AbortSignal,
+  existingRun?: string, interval = 2500) {
+  let runId = existingRun;
+  const { setTimeout: wait } = await import('node:timers/promises');
+  while (!signal.aborted) {
+    const response = await apifyMp3(url, token, title, signal, runId);
+    if (response.status !== 202) return response;
+    const job = await response.json();
+    runId ??= job.runId;
+    if (!runId) return failure('Apify did not return a run ID. Check Apify before retrying.');
+    await wait(interval, undefined, { signal });
+  }
+  return failure('Apify timed out. Check your runs before retrying.', 504);
+}

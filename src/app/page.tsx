@@ -12,6 +12,7 @@ import {
 import PlaybackTime from '@/components/PlaybackTime';
 import { resolveMedia } from '@/lib/private-media';
 import { deleteSong, removeUnusedSongMedia } from '@/lib/delete-song';
+import { useBackgroundSaves } from '@/components/BackgroundSaves';
 import SongSearch from '@/components/SongSearch';
 import { apifyConnection } from '@/lib/apify-connection';
 import { matchesSong } from '@/lib/song-search';
@@ -566,6 +567,13 @@ export default function Home() {
     }
   };
 
+  const saves = useBackgroundSaves(userId, () => {
+    if (userId && accountRef.current === userId) {
+      void fetchSongs(userId);
+      setNotice('Saved to Apollo');
+    }
+  });
+
   async function confirmDeleteSong() {
     if (!songToDelete || !userId || songToDelete.user_id !== userId || deleting) return;
     const id = songToDelete.id;
@@ -1078,6 +1086,7 @@ export default function Home() {
         </header>
         <div ref={contentRef} className={ui.scroll} data-playing={!!currentSong}>
           <div className={ui.page}>
+          {(!searching || loading || libraryError || displayedSongs.length > 0) && saves.banner()}
           {home ? <MusicHome mix={mix} songs={songs} playlists={playlists} signedIn={!!user}
             currentId={currentSong?.id} playing={isPlaying} playingMix={playingMix} loading={loading}
             error={libraryError} retry={() => fetchSongs()} playMix={playDailyMix} onPlay={playSelection}
@@ -1144,8 +1153,8 @@ export default function Home() {
             </div> : searching && !libraryError && displayedSongs.length === 0 ? (
               !user ? <button className="btn-neon" onClick={showAccount}>Sign in to search YouTube</button>
               : <SongSearch key={user.id + ':' + searchQuery.trim()} query={searchQuery.trim()}
-                  userId={user.id} apifyConnected={apifyConnected} apifyChecking={!activeApifyAccount} apifyError={activeApifyAccount?.error}
-                  onApifyChange={token => updateApifyConnection(user.id, token)} youtKey={youtKey} setYoutKey={setYoutKey} onSaved={() => fetchSongs(user.id)} />
+                  saves={saves} songs={songs} apifyConnected={apifyConnected} apifyChecking={!activeApifyAccount} apifyError={activeApifyAccount?.error}
+                  onApifyChange={token => updateApifyConnection(user.id, token)} youtKey={youtKey} setYoutKey={setYoutKey} />
             ) : displayedSongs.length === 0 ? (
               <div className={styles.libraryEmpty}>
                 <div className={styles.emptyRecord}>{activeTab === 'favorites' ? <Heart size={25}/> : <AudioLines size={25}/>}</div>

@@ -29,8 +29,8 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 **Search by song name.** Tap Search on your phone or use the search field on desktop. Enter a song title, artist, album or a combination. Apollo searches your entire library first. If nothing matches and you're signed in, it looks on YouTube and displays up to five eligible recordings. You don't need a link.
 
 - **Download MP3** sends a file to your browser. On an iPhone, check the Downloads folder in Files. This alone doesn't add it to your Apollo account.
-- **Save to Apollo** uploads the recording to your library so you can stream it on other devices. This alone doesn't put a permanent offline copy in Files.
-- You can cancel a conversion. If an MP3 is already prepared for that result, Apollo can reuse it while the result stays open. Changing the query or leaving results can cancel an active conversion.
+- **Save to Apollo** starts a server-side save. Wait for **Saving in the background. You can close Apollo.** Then you can switch tabs, lock your phone or close the app. Check **Recently added** when you return. Apollo checks the original save on this device without repeating the conversion. Provider errors and timeouts can still prevent a save.
+- **Download MP3** needs the browser to stay open until the file reaches your device. You can cancel it. If you also save the same result while it stays open, Apollo reuses the Apify run. With Yout, a separate server conversion costs another credit.
 
 **Add a file.** Tap the plus at the top or **Add music** on desktop. Choose one or more audio files. On desktop you can also drag files into Apollo. Apollo reads supported tags and embedded covers, and lets you enter a title, artist, album, year and custom cover. When uploading a batch, leave shared fields blank to keep track-specific metadata.
 

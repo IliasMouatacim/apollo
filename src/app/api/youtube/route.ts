@@ -3,10 +3,13 @@ import { promisify } from 'node:util';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { supabase } from '@/lib/supabase';
+import { after } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+import { supabase, supabaseAnonKey, supabaseUrl } from '@/lib/supabase';
+import { parseRecording, startSave } from '@/lib/background-save';
 import { youtubeVideoUrl } from '@/lib/youtube';
 import { apifyCredentialField, readApifyToken } from '@/lib/apify-credential';
-import { apifyMp3, youtMp3 } from '@/lib/hosted-mp3';
+import { apifyMp3, finishApify, youtMp3 } from '@/lib/hosted-mp3';
 import { forwardImport } from '@/lib/import-service';
 
 import { conversionError } from '@/lib/conversion-error';
@@ -35,7 +38,7 @@ async function search(query: string, signal: AbortSignal) {
 }
 
 export const runtime = 'nodejs';
-export const maxDuration = 180;
+export const maxDuration = 300;
 const run = promisify(execFile);
 // Bounded per-process admission: deploy one instance for a personal library.
 let busy = false;
@@ -53,6 +56,39 @@ export async function POST(request: Request) {
     const body = await request.text();
     if (body.length > 4096) return error('Request too large.', 413);
     const payload = JSON.parse(body);
+    if (payload?.save) {
+      const track = parseRecording(payload.save);
+      const owner = data.user;
+      if (!track || payload.owner !== owner.id) return error('Invalid recording or account. Refresh and retry.', 400);
+      const url = youtubeVideoUrl('https://www.youtube.com/watch?v=' + track.id);
+      const key = payload.useApify === true
+        ? readApifyToken(owner.user_metadata?.[apifyCredentialField], owner.id) : null;
+      if (payload.useApify === true && !key) return error('Reconnect Apify to save this track.', 409);
+      const existingRun = typeof payload.apifyRunId === 'string' ? payload.apifyRunId : undefined;
+      const yout = typeof payload.youtKey === 'string' ? payload.youtKey : '';
+      // Keep every operation under the verified user's RLS policies. Neither
+      // the browser's cancellation signal nor its connection owns the worker.
+      const db = createClient(supabaseUrl, supabaseAnonKey, {
+        accessToken: async () => token,
+        global: { fetch: (target, options) => fetch(target, {
+          ...options, cache: 'no-store', redirect: 'error',
+          signal: AbortSignal.any([AbortSignal.timeout(25000), ...(options?.signal ? [options.signal] : [])]),
+        }) },
+      });
+      const origin = request.url;
+      try {
+        const status = await startSave(db, owner, track, signal => {
+          if (key) return finishApify(url, key, track.title, signal, existingRun);
+          if (yout) return youtMp3(url, yout, track.title, track.artist, signal);
+          return service ? forwardImport(service, new Request(origin, { signal }), token, url)
+            : nativeMp3(url, signal);
+        }, work => after(work));
+        return Response.json({ status }, { status: status === 'saved' ? 200 : 202,
+          headers: { 'Cache-Control': 'private, no-store' } });
+      } catch {
+        return error('Couldn’t confirm the background save. Check your library before retrying.', 503);
+      }
+    }
     if (typeof payload?.query === 'string') {
       const query = payload.query.trim();
       if (!query || query.length > 150 || /[\x00-\x1f]/.test(query)) return error('Enter a song or artist name.', 400);
@@ -80,7 +116,10 @@ export async function POST(request: Request) {
     catch { return error('The conversion server is unavailable. Please try again shortly.', 502); }
   }
   if (typeof input !== 'string') return search(input.query, request.signal);
-  const url = input;
+  return nativeMp3(input, request.signal);
+}
+
+async function nativeMp3(url: string, signal: AbortSignal) {
   if (busy) return error('Another import is running. Please try again shortly.', 429);
   busy = true;
   let directory: string | undefined;
@@ -93,7 +132,7 @@ export async function POST(request: Request) {
       '-f', 'bestaudio[ext=m4a]/bestaudio/best[acodec!=none][height<=480]/best[acodec!=none]', '-x', '--audio-format', 'mp3',
       '--audio-quality', '192K', '--embed-metadata', '--write-info-json',
       '-o', join(directory, 'audio.%(ext)s'), '--', url,
-    ], { timeout: 150_000, maxBuffer: 1024 * 1024, signal: request.signal });
+    ], { timeout: 150_000, maxBuffer: 1024 * 1024, signal });
     const path = join(directory, 'audio.mp3');
     const output = await stat(path).catch(() => null);
     if (!output?.size) throw new Error(result.stderr + '\n' + result.stdout);

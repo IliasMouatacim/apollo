@@ -1,6 +1,6 @@
 # YouTube MP3 import
 
-Search by title or artist in the main search field. After a short pause, signed-in searches with no library matches go to YouTube through Render. Tap Download MP3 to start the phone download or Save to Apollo to convert and store the recording in your private library. Neither action navigates to another site. If your browser blocks an automatic download, tap Download again. Apollo reuses the most recent conversion while the search stays open.
+Search by title or artist in the main search field. After a short pause, signed-in searches with no library matches go to YouTube through Render. Tap Download MP3 to start the phone download or Save to Apollo to convert and store the recording in your private library. Neither action navigates to another site. If your browser blocks an automatic download, tap Download again. Once Apollo confirms a background save, changing searches or closing the app no longer cancels it. Download MP3 remains a browser download. Apollo can reuse an existing Apify run for the same open result. Saving after a Yout download starts a separate conversion and uses another credit.
 
 If YouTube blocks the native server, use “Use a Yout API key” in search to enable the [Yout API](https://yout.com/api/) for this page session. This requires your own [paid credits](https://yout.com/pricing/api/). New conversions while enabled send the selected URL, title, artist and key through Apollo’s authenticated endpoint directly to Yout. Apollo does not persist the key. Disconnect, reload or sign out to return to the native converter. The separate Upload dialog always uses the native converter.
 
@@ -21,7 +21,11 @@ docker run --rm -p 3000:3000 apollo
 
 Serve behind HTTPS for phone/PWA use. On another Node host install yt-dlp and FFmpeg on PATH, set YOUTUBE_IMPORT_ENABLED=true, then build/start normally. Without that flag the endpoint returns a helpful unavailable message. Rebuild the image periodically to update yt-dlp as YouTube changes.
 
-The endpoint verifies a Supabase bearer token. Conversion runs one request per server process, with a 150-second subprocess timeout, unique temporary directories, and cleanup. This is sized for a personal deployment. Multiple replicas need shared rate limiting and a job queue before wider use. A disconnected client loses its conversion; completed audio is held in the browser until downloaded or uploaded.
+The endpoint verifies a Supabase bearer token. Conversion runs one request per server process, with a 150-second subprocess timeout, unique temporary directories, and cleanup. This is sized for a personal deployment. Multiple replicas need shared rate limiting and a job queue before wider use. Browser downloads and the manual link form depend on an open page.
+
+Search result saves use Next.js `after()` on the authenticated endpoint with a 300-second function limit. A private, create-only `media/<user>/imports/<video>.json` marker prevents simultaneous starts. The worker polls Apify or requests audio from Yout or the native converter, uploads to private media and inserts the song under the caller’s Supabase permissions. It removes the marker on success. A failure updates the marker for the next status check. Explicit retries can replace failed markers or abandoned markers after 330 seconds.
+
+Only the recording ID, title, account ID and request time are kept in a local pending receipt. Returning to the page reads progress and checks the library. It does not resubmit a paid conversion. The worker is bounded by the function lifetime and access token. A server interruption, timeout or provider failure can require manual retry.
 
 ## Validation
 
