@@ -119,11 +119,11 @@ function Chooser({ id, saved, onboarding, close, onSave }: {
       {!onboarding && <button className={ui.close} aria-label="Close appearance" disabled={saving} onClick={close}><X size={20}/></button>}
     </div>
     <div role="radiogroup" aria-label="Apollo design" className={ui.cards}>
-      {(Object.keys(designs) as Design[]).map((key, index) => (
+      {(Object.keys(designs) as Design[]).map(key => (
         <label key={key} data-design={key} className={ui.card}>
           <input type="radio" name="design" aria-label={designs[key].name} value={key} checked={choice === key}
             disabled={saving} onChange={() => { setChoice(key); setError(false); }}/>
-          <span className={ui.name}>0{index + 1} / {designs[key].name}</span>
+          <span className={ui.name}>{designs[key].name}</span>
           <img alt="" className={ui.mark} src={'/brands/' + key + '-mark.svg'}/>
           <img alt="" className={ui.type} src={'/brands/' + key + '-type.svg'}/>
           <span className={ui.check}>{choice === key && <Check size={16} strokeWidth={3}/>}</span>

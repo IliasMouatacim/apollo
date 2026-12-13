@@ -34,6 +34,42 @@
   --control-radius: 14px; --panel-radius: 20px; --art-radius: 10px;
   --mark: url(/brands/solar-lyre-mark.svg);
 }
+[data-design="roomtone"] {
+  color-scheme: light;
+  --bg-deep: #f4e6d9; --bg-surface: #ebd4c6; --bg-elevated: #faede2;
+  --accent: #8d271e; --on-accent: #fff5ea; --accent-bright: #702019;
+  --text-primary: #351c19; --text-secondary: #734b43; --text-muted: #784b43;
+  --border-glass: #c8a79a; --danger: #a1131c;
+  --header: #ebd4c6; --header-ink: #351c19; --header-action: #8d271e;
+  --body: 'Space Grotesk Variable', sans-serif;
+  --display: var(--body); --display-style: normal; --display-weight: 700;
+  --control-radius: 6px; --panel-radius: 9px; --art-radius: 4px;
+  --mark: url(/brands/roomtone-mark.svg);
+}
+[data-design="tape-tail"] {
+  color-scheme: dark;
+  --bg-deep: #27102d; --bg-surface: #3d1b47; --bg-elevated: #502458;
+  --accent: #e8bfff; --on-accent: #27102d; --accent-bright: #f1d8ff;
+  --text-primary: #fff1ff; --text-secondary: #e6cbe6; --text-muted: #cfaed1;
+  --border-glass: #694467; --danger: #ffb6bf;
+  --header: #3d1b47; --header-ink: #f7e1ff; --header-action: #e8bfff;
+  --body: 'DM Sans Variable', sans-serif;
+  --display: 'Inter Tight Variable', sans-serif; --display-style: italic; --display-weight: 900;
+  --control-radius: 999px; --panel-radius: 22px; --art-radius: 12px;
+  --mark: url(/brands/tape-tail-mark.svg);
+}
+[data-design="sound-creature"] {
+  color-scheme: light;
+  --bg-deep: #bbe6d5; --bg-surface: #dcf4e8; --bg-elevated: #a2d8c6;
+  --accent: #073c38; --on-accent: #dcf4e8; --accent-bright: #17574f;
+  --text-primary: #073c38; --text-secondary: #205a52; --text-muted: #245c53;
+  --border-glass: #79a99b; --danger: #952335;
+  --header: #dcf4e8; --header-ink: #073c38; --header-action: #073c38;
+  --body: 'DM Sans Variable', sans-serif;
+  --display: var(--body); --display-style: normal; --display-weight: 950;
+  --control-radius: 999px; --panel-radius: 32px; --art-radius: 20px;
+  --mark: url(/brands/sound-creature-mark.svg);
+}
 :root {
   --neon-violet: var(--accent); --neon-pink: var(--accent); --neon-cyan: var(--accent);
   --neon-amber: var(--accent); --neon-emerald: var(--accent);
@@ -52,6 +88,7 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 button:disabled { opacity: .4; cursor: not-allowed; }
 h1, h2, h3 { font-family: var(--display); font-style: var(--display-style); font-weight: var(--display-weight); letter-spacing: -.045em; }
+[data-design="tape-tail"] :is(h1,h2,h3) { letter-spacing:-.02em; word-spacing:.065em; }
 ::selection { background: var(--accent); color: var(--on-accent); }
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-thumb { background: var(--border-glass); border-radius: 8px; }

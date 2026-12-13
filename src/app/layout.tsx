@@ -3,11 +3,12 @@ import "@fontsource-variable/space-grotesk/index.css";
 import "@fontsource-variable/unbounded/index.css";
 import "@fontsource-variable/playfair-display/wght-italic.css";
 import "@fontsource-variable/inter-tight/index.css";
+import "@fontsource-variable/inter-tight/wght-italic.css";
 import "@fontsource-variable/dm-sans/index.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Apollo — Your sound. Your space.",
+  title: "APOLLO",
   description: "A home for your music. Collect your favorite tracks, find your frequency, and make yourself at home.",
   manifest: "/manifest.json",
   appleWebApp: {

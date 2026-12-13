@@ -7,7 +7,7 @@ test('account metadata only selects a known Apollo design', () => {
   for (const invalid of [null, undefined, {}, false, ['soundprint'], '__proto__', 'constructor', 'unknown']) {
     assert.equal(savedDesign(invalid), undefined);
   }
-  for (const key of ['signal-cut', 'soundprint', 'solar-lyre']) {
+  for (const key of ['signal-cut', 'soundprint', 'solar-lyre', 'roomtone', 'tape-tail', 'sound-creature']) {
     assert.equal(savedDesign(key), key);
   }
 });

@@ -17,11 +17,24 @@
 :global([data-design="soundprint"]) .hero::before {
   background:repeating-radial-gradient(ellipse at 75% 50%,transparent 0 17px,#be8d8752 18px 19px);
 }
-:global([data-design="soundprint"]) .motif { filter:none; transform:translateY(-50%) rotate(-12deg); }
+:global([data-design="soundprint"]) .motif { transform:translateY(-50%) rotate(-12deg); }
 :global([data-design="solar-lyre"]) .hero::before {
   background:repeating-conic-gradient(from 6deg at 76% 50%,#ffe9a817 0deg 1deg,transparent 1deg 9deg);
 }
-:global([data-design="solar-lyre"]) .motif { filter:none; }
+:global([data-design="roomtone"]) .hero::before {
+  background:linear-gradient(to right,#8d271e19 1px,transparent 1px),
+    linear-gradient(to bottom,#8d271e19 1px,transparent 1px);
+  background-size:clamp(20px,3vw,48px) clamp(20px,3vw,48px);
+}
+:global([data-design="roomtone"]) .hero h1 { color:var(--text-primary); text-transform:uppercase; letter-spacing:-.035em; }
+:global([data-design="tape-tail"]) .hero::before {
+  background:repeating-radial-gradient(ellipse at 92% -45%,transparent 0 25px,#e8bfff24 26px 29px,transparent 30px 35px);
+}
+:global([data-design="sound-creature"]) .hero::before {
+  background:radial-gradient(ellipse at 83% 18%,#bbe6d5 0 32%,transparent 32.3%),
+    radial-gradient(ellipse at 70% 108%,#bbe6d591 0 29%,transparent 29.3%);
+}
+:global([data-design]:not([data-design="signal-cut"])) .motif { filter:none; }
 .heroText { min-width: 0; max-width: 54%; }
 .kicker { display: flex; align-items: center; gap: 10px; text-transform: uppercase; font-size: 11px; letter-spacing: .19em; font-weight: 700; color: var(--accent); }
 .kicker svg { color: var(--accent); }
