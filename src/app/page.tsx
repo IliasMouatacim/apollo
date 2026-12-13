@@ -130,6 +130,8 @@ export default function Home() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const contentRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const bottomBarRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState('');
   const [limit, setLimit] = useState(40);
@@ -161,6 +163,41 @@ export default function Home() {
 
   useEffect(() => {
     ensurePlaybackAudioSession();
+  }, []);
+
+  useEffect(() => {
+    const ios = window.navigator as Navigator & { standalone?: boolean };
+    const installed = ios.standalone || window.matchMedia('(display-mode: standalone)').matches;
+    if (!installed || !/\biPhone\b/.test(ios.userAgent)) return;
+
+    function updateBottomInset() {
+      const header = headerRef.current;
+      const bottomBar = bottomBarRef.current;
+      if (!header || !bottomBar) return;
+
+      // WebKit can reserve the status bar's height below a legacy installed
+      // app while still reporting a bottom safe area inside that viewport.
+      // https://bugs.webkit.org/show_bug.cgi?id=313800
+      const { width, height } = window.screen;
+      const outsideViewport = height - window.innerHeight;
+      const statusBarInset = parseFloat(window.getComputedStyle(header).paddingTop);
+      const fullWidthPortrait = width < height && Math.abs(width - window.innerWidth) <= 1;
+      const matchesStatusBar = statusBarInset >= 20 && outsideViewport > 0 &&
+        Math.abs(outsideViewport - statusBarInset) <= 8;
+      if (fullWidthPortrait && matchesStatusBar) {
+        bottomBar.style.setProperty('--reserved-screen-space', outsideViewport + 'px');
+      } else {
+        bottomBar.style.removeProperty('--reserved-screen-space');
+      }
+    }
+
+    updateBottomInset();
+    window.addEventListener('resize', updateBottomInset);
+    window.addEventListener('pageshow', updateBottomInset);
+    return () => {
+      window.removeEventListener('resize', updateBottomInset);
+      window.removeEventListener('pageshow', updateBottomInset);
+    };
   }, []);
 
   // Restore only a real Supabase session. Signed-out visitors remain signed out.
@@ -1007,7 +1044,7 @@ export default function Home() {
       )}
 
       <div className={ui.shell}>
-        <header className={ui.header} data-search={searchOpen || searching}>
+        <header ref={headerRef} className={ui.header} data-search={searchOpen || searching}>
           <div className={ui.bar}>
             <button className={ui.logo} onClick={goHome} aria-label="Apollo home" title="Home">
               <Orbit strokeWidth={2.1} aria-hidden="true"/>apollo
@@ -1162,7 +1199,7 @@ export default function Home() {
           </section>}
           </div>
         </div>
-        <div className={ui.bottomBar}>
+        <div ref={bottomBarRef} className={ui.bottomBar}>
           {currentSong && (
             <div className={styles.mobileMiniPlayer}>
               <PlaybackTime mode="mini" audio={audioRef} />
