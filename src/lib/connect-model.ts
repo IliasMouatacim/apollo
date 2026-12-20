@@ -76,9 +76,20 @@ export function detectDeviceInfo(
     return { name: 'Android Tablet', kind: 'tablet' };
   }
   if (/CrOS/i.test(ua)) return { name: 'Chromebook', kind: 'desktop' };
-  if (/Macintosh|Mac OS X/i.test(ua)) return { name: 'Mac', kind: 'desktop' };
-  if (/Windows/i.test(ua)) return { name: 'Windows PC', kind: 'desktop' };
-  if (/Linux/i.test(ua)) return { name: 'Linux PC', kind: 'desktop' };
+
+  // Desktops are named "<browser> on <system>", so two browsers on one computer can be told apart.
+  const system = /Macintosh|Mac OS X/i.test(ua) ? 'Mac'
+    : /Windows/i.test(ua) ? 'Windows'
+    : /Linux/i.test(ua) ? 'Linux'
+    : '';
+  const browser = /Edg\//.test(ua) ? 'Edge'
+    : /OPR\/|Opera/.test(ua) ? 'Opera'
+    : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\/|Chromium\//.test(ua) ? 'Chrome'
+    : /Safari\//.test(ua) ? 'Safari'
+    : '';
+  if (system && browser) return { name: `${browser} on ${system}`, kind: 'desktop' };
+  if (system) return { name: system === 'Mac' ? 'Mac' : `${system} PC`, kind: 'desktop' };
   return { name: 'Web Player', kind: 'desktop' };
 }
 

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, Heart, ListMusic, Music2, Pause, Play, Plus, Search, Shuffle, Upload } from 'lucide-react';
+import { ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, Heart, ListMusic, MonitorSpeaker, Music2, Pause, Play, Plus, Search, Shuffle, Upload } from 'lucide-react';
 import ui from './MusicHome.module.css';
 import { trackArt, type Song, type Playlist } from './track-art';
 
@@ -47,7 +47,7 @@ export default function MusicHome(props: HomeProps) {
     <section className={ui.hero} aria-label="Featured">
       <div className={ui.motif} aria-hidden="true" />
       <div className={ui.heroText}>
-        <div className={ui.kicker}><AudioLines size={18}/>{ready ? 'Made for you' : 'Apollo Music'}</div>
+        {ready && !loading && !error && <div className={ui.kicker}><AudioLines size={18}/>Made for you</div>}
         {loading ? <h1 aria-label="Loading music" className={ui.loading}/> : error ? <>
           <h1>Library offline</h1>
           <button className={ui.primary} onClick={props.retry}>Try again</button>
@@ -61,6 +61,13 @@ export default function MusicHome(props: HomeProps) {
             <button onClick={() => props.playMix(true)} aria-label="Shuffle mix" title="Shuffle mix"><Shuffle size={20}/></button>
             <button onClick={props.onViewMix} aria-label="See mix tracks" title="See mix tracks"><ListMusic size={21}/></button>
           </div>
+        </> : signedIn && !songs.length ? <>
+          <h1 className={ui.welcome}>Start your library</h1>
+          <p className={ui.lede}>Search for a song by title or artist, or upload audio files you already have.</p>
+          <div className={ui.controls}>
+            <button className={ui.primary} onClick={props.onSearch}><Search size={18}/>Find a song</button>
+            <button className={ui.secondary} onClick={props.onAdd}><Upload size={18}/>Add files</button>
+          </div>
         </> : <>
           <h1 className={ui.welcome}>Your sound.<br/>Your space.</h1>
           <button className={ui.primary} onClick={signedIn ? props.onSearch : props.onSignIn}>
@@ -70,11 +77,19 @@ export default function MusicHome(props: HomeProps) {
       </div>
     </section>
     {loading ? <div className={ui.placeholder} role="status" aria-label="Loading tracks"/> : !songs.length ? (
-      <section>
-        <div className={ui.heading}><h2>Explore Apollo</h2></div>
+      // Signed-in users with an empty library already have both actions in the hero.
+      signedIn ? null : <section>
+        <div className={ui.heading}><h2>Get started</h2></div>
         <div className={ui.explore}>
-          <button onClick={props.onSearch}><Search/>Find a song<ArrowUpRight/></button>
-          <button onClick={props.onAdd}><Upload/>Add music<ArrowUpRight/></button>
+          <button onClick={props.onSearch}>
+            <Search/><span><strong>Find a song</strong><small>Search by title or artist and save it to your library.</small></span><ArrowUpRight/>
+          </button>
+          <button onClick={props.onAdd}>
+            <Upload/><span><strong>Add music</strong><small>Upload MP3, FLAC, M4A, WAV or OGG files with their covers.</small></span><ArrowUpRight/>
+          </button>
+          <button onClick={props.onSignIn}>
+            <MonitorSpeaker/><span><strong>Listen anywhere</strong><small>Start on your phone and move playback to your computer.</small></span><ArrowUpRight/>
+          </button>
         </div>
       </section>
     ) : <>

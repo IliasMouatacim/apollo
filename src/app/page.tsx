@@ -1786,16 +1786,19 @@ export default function Home() {
                 title={isRemoteActive ? `Playing on ${activeDeviceName}` : 'Devices'}
                 className={ui.devices}
                 data-remote={isRemoteActive}
+                data-alone={!isRemoteActive && otherDevices.length === 0}
                 onClick={() => setIsDevicesOpen(true)}
               >
                 <MonitorSpeaker size={21} />
                 {(isRemoteActive || otherDevices.length > 0) && <i className={ui.devicesDot} aria-hidden="true" />}
               </button>
             )}
-            <button aria-label="View queue" title="Queue" className={ui.queue} onClick={() => setIsQueueOpen(true)}>
-              <ListMusic size={22}/>{displayQueue.length > 0 && <span>{displayQueue.length}</span>}
-            </button>
-            <button className={ui.profile} aria-label={user ? "Account settings" : "Account"} title={user ? "Settings" : "Account"} onClick={showAccount}>
+            {(displaySong || displayQueue.length > 0) && (
+              <button aria-label="View queue" title="Queue" className={ui.queue} onClick={() => setIsQueueOpen(true)}>
+                <ListMusic size={22}/>{displayQueue.length > 0 && <span>{displayQueue.length}</span>}
+              </button>
+            )}
+            <button className={ui.profile} data-signed-in={!!user} aria-label={user ? "Account settings" : "Account"} title={user ? "Settings" : "Account"} onClick={showAccount}>
               {user ? (user.user_metadata?.username?.[0] || user.email?.[0] || 'A').toUpperCase() : <UserIcon size={20}/>}
             </button>
           </div>
@@ -1879,7 +1882,7 @@ export default function Home() {
                   user ? 'Find your first track' : 'Your music, in one place'}</h3>
                 <p>{libraryError || (filtering ? 'Try another filter or search by title.' : activeTab === 'favorites' ?
                   'Tap the heart beside a track to save it here.' : user ?
-                  'Search YouTube by title or artist, or add an audio file.' :
+                  'Search for a song by title or artist, or add an audio file.' :
                   'Sign in to save tracks and access your collection across devices.')}</p>
                 <button className="btn-cyber-outline" onClick={() => {
                   if (libraryError) fetchSongs();
@@ -2259,7 +2262,6 @@ export default function Home() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', textAlign: 'center', padding: '1rem 0' }}>
                 <div className={styles.userAvatarWrap} style={{ width: '64px', height: '64px', margin: '0 auto', fontSize: '1.6rem' }}>
                   {user.user_metadata?.username?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "I"}
-                  <div className={styles.userAvatarBadge} style={{ width: '16px', height: '16px' }}></div>
                 </div>
 
                 <div>
