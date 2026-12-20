@@ -27,6 +27,8 @@ import { resolveMedia } from '@/lib/private-media';
 import {
   PRELOAD_LEAD_SECONDS,
   PRELOAD_MAX_BYTES,
+  STALL_RESTART_MS,
+  audioMimeType,
   chooseAutoNext,
   recoveryStep,
   storagePathFromSignedUrl,
@@ -154,6 +156,7 @@ export default function Home() {
   const activeBlobRef = useRef<{ songId: string; objectUrl: string } | null>(null);
   const preloadingRef = useRef<string | null>(null);
   const failuresRef = useRef(new Map<string, number>());
+  const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const libraryVersion = useRef(0);
   const accountRef = useRef<string | null>(null);
@@ -285,6 +288,8 @@ export default function Home() {
     activeBlobRef.current = null;
     upNextRef.current = null;
     failuresRef.current.clear();
+    if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
+    stallTimerRef.current = null;
     setLoadedLibrary(undefined);
     setLibraryError(null);
     setSongs([]);
@@ -1686,8 +1691,9 @@ export default function Home() {
         await response.body?.cancel();
         return;
       }
-      const blob = await response.blob();
-      if (upNextRef.current?.songId !== planned || blob.size > PRELOAD_MAX_BYTES) return;
+      const data = await response.blob();
+      if (upNextRef.current?.songId !== planned || data.size > PRELOAD_MAX_BYTES) return;
+      const blob = new Blob([data], { type: audioMimeType(plannedSong.url, data.type) });
       if (preloadRef.current) URL.revokeObjectURL(preloadRef.current.objectUrl);
       preloadRef.current = { songId: planned, objectUrl: URL.createObjectURL(blob) };
     } catch {
@@ -1748,13 +1754,54 @@ export default function Home() {
     setIsPlaying(true);
     isPlayingRef.current = true;
     connect.claimedAtRef.current = Date.now();
-    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
-    syncMediaPositionState();
+    // The lock screen is told "playing" once sound actually starts (onPlaying),
+    // so it never counts seconds for a track that is still loading.
+    watchForStall();
     const state = buildLocalState({ isPlaying: true, updatedAt: connect.claimedAtRef.current });
     if (state) broadcastClaim(state);
   };
 
+  const clearStallWatch = () => {
+    if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
+    stallTimerRef.current = null;
+  };
+
+  // A track meant to be playing that makes no progress (stuck loading, often
+  // on a locked phone) is reloaded from a fresh link, then skipped if it
+  // stays stuck, instead of sitting silent until the app is opened.
+  const watchForStall = () => {
+    clearStallWatch();
+    const player = audioRef.current;
+    const song = currentSongRef.current;
+    if (!player || !song || player.paused) return;
+    const startedAt = player.currentTime;
+    stallTimerRef.current = setTimeout(() => {
+      stallTimerRef.current = null;
+      const now = audioRef.current;
+      if (!now || now.paused || currentSongRef.current?.id !== song.id) return;
+      if (now.currentTime > startedAt + 0.5) return;
+      console.warn('Playback stalled; reloading the track');
+      void handleAudioError();
+    }, STALL_RESTART_MS);
+  };
+
+  const handleAudioPlaying = () => {
+    clearStallWatch();
+    const playing = currentSongRef.current?.id;
+    if (playing) failuresRef.current.delete(playing);
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+    syncMediaPositionState();
+  };
+
+  const handleAudioWaiting = () => {
+    if ('mediaSession' in navigator && audioRef.current && !audioRef.current.paused) {
+      navigator.mediaSession.playbackState = 'paused';
+    }
+    watchForStall();
+  };
+
   const handleAudioPause = () => {
+    clearStallWatch();
     setIsPlaying(false);
     isPlayingRef.current = false;
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
@@ -2693,10 +2740,9 @@ export default function Home() {
         onRateChange={syncMediaPositionState}
         onTimeUpdate={handleTimeUpdate}
         onError={() => { void handleAudioError(); }}
-        onPlaying={() => {
-          const playing = currentSongRef.current?.id;
-          if (playing) failuresRef.current.delete(playing);
-        }}
+        onPlaying={handleAudioPlaying}
+        onWaiting={handleAudioWaiting}
+        onStalled={watchForStall}
         onEnded={handleSongEnd}
       />
     </>

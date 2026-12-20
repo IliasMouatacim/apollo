@@ -56,3 +56,36 @@ export const PRELOAD_MAX_BYTES = 60 * 1024 * 1024;
 export function recoveryStep(attemptsForTrack: number): 'retry' | 'skip' {
   return attemptsForTrack < 1 ? 'retry' : 'skip';
 }
+
+/** A track that has made no progress for this long while meant to be playing is restarted. */
+export const STALL_RESTART_MS = 12_000;
+
+const AUDIO_TYPES: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  mp4: 'audio/mp4',
+  aac: 'audio/aac',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  flac: 'audio/flac',
+  webm: 'audio/webm',
+};
+
+/**
+ * The type to give a downloaded track. Storage can answer with a generic
+ * type, and iPhones are pickier about playing such copies, so the file's
+ * extension decides when the server's type is not an audio one.
+ */
+export function audioMimeType(url: string, served: string): string {
+  if (/^audio\//i.test(served)) return served;
+  let path = url;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    // Not an absolute link: read the extension from the text as given.
+  }
+  const ext = path.split('?')[0].split('.').pop()?.toLowerCase() ?? '';
+  return AUDIO_TYPES[ext] ?? 'audio/mpeg';
+}

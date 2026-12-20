@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chooseAutoNext, recoveryStep, storagePathFromSignedUrl } from '../src/lib/playback-recovery.ts';
+import { audioMimeType, chooseAutoNext, recoveryStep, storagePathFromSignedUrl } from '../src/lib/playback-recovery.ts';
 
 test('reads the storage path back out of a signed URL', () => {
   const url = 'https://abc.supabase.co/storage/v1/object/sign/media/user-1/songs/My%20Song.mp3?token=xyz';
@@ -35,4 +35,11 @@ test('shuffle never picks the same track, and repeat-one picks nothing', () => {
 test('a failing track gets one retry, then is skipped', () => {
   assert.equal(recoveryStep(0), 'retry');
   assert.equal(recoveryStep(1), 'skip');
+});
+
+test('downloaded tracks are labelled as audio', () => {
+  assert.equal(audioMimeType('https://x.supabase.co/storage/v1/object/sign/media/u/a.m4a?token=1', 'application/octet-stream'), 'audio/mp4');
+  assert.equal(audioMimeType('https://x/a.MP3?token=1', ''), 'audio/mpeg');
+  assert.equal(audioMimeType('https://x/a.flac', 'audio/x-flac'), 'audio/x-flac');
+  assert.equal(audioMimeType('https://x/noext?token=1', 'binary/octet-stream'), 'audio/mpeg');
 });
