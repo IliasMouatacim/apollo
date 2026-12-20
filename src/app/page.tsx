@@ -5,11 +5,23 @@ import { useEffect, useState, useRef, useMemo } from "react";
 import {
   House, Pencil, Play, Pause, SkipBack, SkipForward, Volume2, Upload, Music,
   Plus, X, ChevronDown, Image as ImageIcon, Search, Sparkles,
-  Radio, Heart, List, Grid, ArrowDownUp, Library, AudioLines, Check,
+  Heart, List, Grid, ArrowDownUp, Library, AudioLines, Check,
   RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic,
-  ArrowUp, ArrowDown, Trash2, User as UserIcon, LogOut,
+  ArrowUp, ArrowDown, Trash2, User as UserIcon, LogOut, MonitorSpeaker,
 } from "lucide-react";
 import PlaybackTime from '@/components/PlaybackTime';
+import { DeviceConnectDrawer, DeviceIcon, RemoteDeviceBanner } from '@/components/DeviceConnect';
+import {
+  getOrCreateDevice,
+  interpolatePosition,
+  loadPlaybackSession,
+  saveDeviceName,
+  savePlaybackSession,
+  type ConnectCommand,
+  type ConnectedDevice,
+  type RemotePlaybackState,
+  type RepeatMode,
+} from '@/lib/device-connect';
 import { resolveMedia } from '@/lib/private-media';
 import { deleteSong, removeUnusedSongMedia } from '@/lib/delete-song';
 import { useBackgroundSaves } from '@/components/BackgroundSaves';
@@ -83,7 +95,7 @@ export default function Home() {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [likedSongIds, setLikedSongIds] = useState<string[]>([]);
   const [isShuffle, setIsShuffle] = useState(false);
-  const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'track'>('off');
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [isMobilePlayerExpanded, setIsMobilePlayerExpanded] = useState(false);
 
   // Supabase is the only source of truth for authentication.
@@ -96,10 +108,17 @@ export default function Home() {
   const [authUsername, setAuthUsername] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
-  
-  // Realtime Listening Party State
-  const [isPartyMode, setIsPartyMode] = useState(false);
-  const partyChannelRef = useRef<any>(null);
+
+  // Apollo Connect (Spotify Connect-style multi-device playback)
+  const [selfDevice, setSelfDevice] = useState<ConnectedDevice | null>(null);
+  const [onlineDevices, setOnlineDevices] = useState<ConnectedDevice[]>([]);
+  const [remoteState, setRemoteState] = useState<RemotePlaybackState | null>(null);
+  const [isDevicesOpen, setIsDevicesOpen] = useState(false);
+  const [localVolume, setLocalVolume] = useState(1);
+  const connectChannelRef = useRef<any>(null);
+  const localClaimedAtRef = useRef<number>(0);
+  const pendingSeekRef = useRef<{ songId: string; positionSec: number } | null>(null);
+  const lastPersistRef = useRef<number>(0);
 
   // Dynamic Search, Sort & Filtering State
   const [loadedLibrary, setLoadedLibrary] = useState<string>();
@@ -167,6 +186,7 @@ export default function Home() {
 
   useEffect(() => {
     ensurePlaybackAudioSession();
+    setSelfDevice(getOrCreateDevice());
   }, []);
 
   useEffect(() => {
@@ -253,7 +273,9 @@ export default function Home() {
     setQueue([]);
     setPlayOrder([]);
     setActivePlaylistId(null);
-    setIsPartyMode(false);
+    setRemoteState(null);
+    setOnlineDevices([]);
+    setIsDevicesOpen(false);
     setIsModalOpen(false);
     setDroppedFiles([]);
     setVibeFilter('all');
@@ -403,6 +425,9 @@ export default function Home() {
     setCurrentSong(null);
     setQueue([]);
     setPlaylists([]);
+    setRemoteState(null);
+    setOnlineDevices([]);
+    setIsDevicesOpen(false);
     setIsAuthModalOpen(false);
   };
 
@@ -458,63 +483,421 @@ export default function Home() {
     switchLibrary('my-library', updated.id);
   }
 
-  // Sync only a track ID and transport state. Look up media on this device so
-  // signed URLs, metadata and account details stay out of broadcast messages.
-  const syncLibrary = useRef(songs);
-  useEffect(() => { syncLibrary.current = songs; }, [songs]);
+  // Apollo Connect: always-on per-user Presence + Broadcast + playback_sessions persistence.
+  // Payloads carry only song IDs and transport state (never signed media URLs).
+  const songsById = useMemo(() => new Map(songs.map(song => [song.id, song])), [songs]);
+  const isRemoteActive = Boolean(remoteState && selfDevice && remoteState.activeDeviceId !== selfDevice.id);
+  const otherDevices = useMemo(
+    () => onlineDevices.filter(device => device.id !== selfDevice?.id),
+    [onlineDevices, selfDevice?.id],
+  );
+  const isRemoteDeviceOnline = Boolean(
+    remoteState && onlineDevices.some(device => device.id === remoteState.activeDeviceId),
+  );
+  const displaySong = isRemoteActive
+    ? (remoteState?.songId ? songsById.get(remoteState.songId) ?? null : null)
+    : currentSong;
+  const displayPlaying = isRemoteActive ? Boolean(remoteState?.isPlaying) : isPlaying;
+  const displayShuffle = isRemoteActive ? Boolean(remoteState?.isShuffle) : isShuffle;
+  const displayRepeat: RepeatMode = isRemoteActive ? (remoteState?.repeatMode ?? 'off') : repeatMode;
+  const displayQueue = useMemo(
+    () => (isRemoteActive
+      ? (remoteState?.queueIds ?? []).map(id => songsById.get(id)).filter((item): item is Song => Boolean(item))
+      : queue),
+    [isRemoteActive, remoteState?.queueIds, songsById, queue],
+  );
+  const displayVolume = isRemoteActive ? (remoteState?.volume ?? 1) : localVolume;
+  const activeDeviceId = isRemoteActive && remoteState ? remoteState.activeDeviceId : (selfDevice?.id ?? '');
+  const activeDeviceName = isRemoteActive && remoteState ? remoteState.activeDeviceName : (selfDevice?.name ?? 'This device');
+  const activeDeviceKind = isRemoteActive && remoteState ? remoteState.activeDeviceKind : (selfDevice?.kind ?? 'desktop');
+
+  const songsRef = useRef(songs);
+  const songsByIdRef = useRef(songsById);
+  const currentSongRef = useRef(currentSong);
+  const isPlayingRef = useRef(isPlaying);
+  const queueRef = useRef(queue);
+  const isShuffleRef = useRef(isShuffle);
+  const repeatModeRef = useRef(repeatMode);
+  const localVolumeRef = useRef(localVolume);
+  const remoteStateRef = useRef(remoteState);
+  const selfDeviceRef = useRef(selfDevice);
+  const userIdRef = useRef(userId);
+  const commandHandlerRef = useRef<(command: ConnectCommand) => void>(() => {});
+
+  useEffect(() => { songsRef.current = songs; }, [songs]);
+  useEffect(() => { songsByIdRef.current = songsById; }, [songsById]);
+  useEffect(() => { currentSongRef.current = currentSong; }, [currentSong]);
+  useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
+  useEffect(() => { queueRef.current = queue; }, [queue]);
+  useEffect(() => { isShuffleRef.current = isShuffle; }, [isShuffle]);
+  useEffect(() => { repeatModeRef.current = repeatMode; }, [repeatMode]);
   useEffect(() => {
-    if (isPartyMode && user) {
-      const channel = supabase.channel(`apollo_party_${user.id}`, {
-        config: { broadcast: { self: false } },
-      });
+    localVolumeRef.current = localVolume;
+    if (audioRef.current) audioRef.current.volume = localVolume;
+  }, [localVolume]);
+  useEffect(() => { remoteStateRef.current = remoteState; }, [remoteState]);
+  useEffect(() => { selfDeviceRef.current = selfDevice; }, [selfDevice]);
+  useEffect(() => { userIdRef.current = userId; }, [userId]);
 
-      channel.on('broadcast', { event: 'sync_playback' }, ({ payload }) => {
-        const track = syncLibrary.current.find(item => item.id === payload?.song?.id);
-        if (!track?.url || track.user_id !== user.id || !Number.isFinite(payload.currentTime) || payload.currentTime < 0) return;
-        if (track.id !== currentSong?.id) {
-          setCurrentSong(track);
-          if (audioRef.current) audioRef.current.src = track.url;
-        }
-        if (audioRef.current) {
-          if (Math.abs(audioRef.current.currentTime - payload.currentTime) > 2) {
-            audioRef.current.currentTime = payload.currentTime;
-          }
-          if (payload.isPlaying && audioRef.current.paused) {
-            audioRef.current.play().catch(e => console.error(e));
-            setIsPlaying(true);
-          } else if (!payload.isPlaying && !audioRef.current.paused) {
-            audioRef.current.pause();
-            setIsPlaying(false);
-          }
-        }
-      }).subscribe();
-
-      partyChannelRef.current = channel;
-    } else {
-      if (partyChannelRef.current) {
-        supabase.removeChannel(partyChannelRef.current);
-        partyChannelRef.current = null;
-      }
-    }
-
-    return () => {
-      if (partyChannelRef.current) supabase.removeChannel(partyChannelRef.current);
+  const buildLocalState = (overrides: Partial<RemotePlaybackState> = {}): RemotePlaybackState | null => {
+    const dev = selfDeviceRef.current;
+    if (!dev) return null;
+    const player = audioRef.current;
+    const song = currentSongRef.current;
+    const duration = player && Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0;
+    const position = player && Number.isFinite(player.currentTime) && player.currentTime >= 0 ? player.currentTime : 0;
+    return {
+      activeDeviceId: dev.id,
+      activeDeviceName: dev.name,
+      activeDeviceKind: dev.kind,
+      songId: song?.id ?? null,
+      positionSec: duration > 0 ? Math.min(position, duration) : position,
+      durationSec: duration,
+      isPlaying: isPlayingRef.current,
+      volume: localVolumeRef.current,
+      isShuffle: isShuffleRef.current,
+      repeatMode: repeatModeRef.current,
+      queueIds: queueRef.current.map(item => item.id),
+      updatedAt: Date.now(),
+      ...overrides,
     };
-  }, [isPartyMode, currentSong, user]);
+  };
 
-  const broadcastPlaybackState = (isPlayingState: boolean, song: Song | null = currentSong) => {
-    if (isPartyMode && partyChannelRef.current && song && audioRef.current) {
-      partyChannelRef.current.send({
+  const publishLocalState = (overrides: Partial<RemotePlaybackState> = {}, persistNow = true) => {
+    if (remoteStateRef.current) return;
+    const state = buildLocalState(overrides);
+    if (!state) return;
+    if (connectChannelRef.current) {
+      void connectChannelRef.current.send({
         type: 'broadcast',
-        event: 'sync_playback',
-        payload: {
-          song: { id: song.id },
-          currentTime: audioRef.current.currentTime,
-          isPlaying: isPlayingState
-        }
+        event: 'state_sync',
+        payload: state,
       });
+    }
+    const uid = userIdRef.current;
+    if (uid && (persistNow || Date.now() - lastPersistRef.current >= 15_000)) {
+      lastPersistRef.current = Date.now();
+      void savePlaybackSession(uid, state);
     }
   };
+
+  const broadcastClaim = (state: RemotePlaybackState) => {
+    if (connectChannelRef.current) {
+      void connectChannelRef.current.send({
+        type: 'broadcast',
+        event: 'claim_playback',
+        payload: { activeDeviceId: state.activeDeviceId, state },
+      });
+    }
+    const uid = userIdRef.current;
+    if (uid) {
+      lastPersistRef.current = Date.now();
+      void savePlaybackSession(uid, state);
+    }
+  };
+
+  const sendCommand = (targetDeviceId: string, command: ConnectCommand) => {
+    if (!connectChannelRef.current || !targetDeviceId) return;
+    void connectChannelRef.current.send({
+      type: 'broadcast',
+      event: 'command',
+      payload: { targetDeviceId, command },
+    });
+  };
+
+  const pauseLocalForRemote = () => {
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+    }
+    setIsPlaying(false);
+    isPlayingRef.current = false;
+  };
+
+  const startLocalPlayback = (
+    song: Song,
+    positionSec = 0,
+    autoPlay = true,
+    onBlocked?: () => void,
+  ) => {
+    const player = audioRef.current;
+    setCurrentSong(song);
+    currentSongRef.current = song;
+    if (!player || !song.url) return;
+
+    ensurePlaybackAudioSession();
+    const sameTrack = player.src === song.url;
+    if (!sameTrack) {
+      pendingSeekRef.current = positionSec > 0 ? { songId: song.id, positionSec } : null;
+      player.src = song.url;
+    } else if (positionSec >= 0) {
+      try {
+        player.currentTime = positionSec;
+      } catch {
+        pendingSeekRef.current = { songId: song.id, positionSec };
+      }
+    }
+    player.volume = localVolumeRef.current;
+
+    if (autoPlay) {
+      setIsPlaying(true);
+      isPlayingRef.current = true;
+      const playPromise = player.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err) => {
+          setIsPlaying(false);
+          isPlayingRef.current = false;
+          if (onBlocked) onBlocked();
+          else console.warn("Playback could not start", err);
+        });
+      }
+    } else {
+      player.pause();
+      setIsPlaying(false);
+      isPlayingRef.current = false;
+    }
+  };
+
+  const switchToThisDevice = () => {
+    const dev = selfDeviceRef.current;
+    const remote = remoteStateRef.current;
+    if (!dev || !remote) return;
+
+    const targetPos = interpolatePosition(remote);
+    const targetSong = remote.songId ? songsByIdRef.current.get(remote.songId) ?? null : null;
+    const restoredQueue = remote.queueIds
+      .map(id => songsByIdRef.current.get(id))
+      .filter((item): item is Song => Boolean(item));
+
+    sendCommand(remote.activeDeviceId, { type: 'pause' });
+
+    const now = Date.now();
+    localClaimedAtRef.current = now;
+    remoteStateRef.current = null;
+    setRemoteState(null);
+    setQueue(restoredQueue);
+    queueRef.current = restoredQueue;
+    setIsShuffle(remote.isShuffle);
+    isShuffleRef.current = remote.isShuffle;
+    setRepeatMode(remote.repeatMode);
+    repeatModeRef.current = remote.repeatMode;
+    setLocalVolume(remote.volume);
+    localVolumeRef.current = remote.volume;
+
+    if (targetSong?.url) {
+      startLocalPlayback(targetSong, targetPos, remote.isPlaying, () => {
+        setNotice('Ready on this device — tap Play to start audio');
+      });
+    } else {
+      setCurrentSong(null);
+      currentSongRef.current = null;
+      setIsPlaying(false);
+      isPlayingRef.current = false;
+    }
+
+    const state = buildLocalState({
+      songId: targetSong?.id ?? null,
+      positionSec: targetPos,
+      durationSec: remote.durationSec,
+      isPlaying: Boolean(targetSong?.url && remote.isPlaying),
+      volume: remote.volume,
+      isShuffle: remote.isShuffle,
+      repeatMode: remote.repeatMode,
+      queueIds: restoredQueue.map(item => item.id),
+      updatedAt: now,
+    });
+    if (state) broadcastClaim(state);
+    setNotice(`Switched to ${dev.name}`);
+  };
+
+  const selectDevice = (device: ConnectedDevice) => {
+    const dev = selfDeviceRef.current;
+    if (!dev) return;
+    if (device.id === dev.id) {
+      switchToThisDevice();
+      return;
+    }
+
+    const sourceState = remoteStateRef.current ?? buildLocalState();
+    if (!sourceState) return;
+    const positionSec = remoteStateRef.current ? interpolatePosition(remoteStateRef.current) : sourceState.positionSec;
+    const prevActiveId = sourceState.activeDeviceId;
+
+    if (prevActiveId === dev.id) {
+      pauseLocalForRemote();
+    } else {
+      sendCommand(prevActiveId, { type: 'pause' });
+    }
+
+    sendCommand(device.id, {
+      type: 'transfer_here',
+      songId: sourceState.songId,
+      positionSec,
+      isPlaying: sourceState.isPlaying,
+      volume: sourceState.volume,
+      isShuffle: sourceState.isShuffle,
+      repeatMode: sourceState.repeatMode,
+      queueIds: sourceState.queueIds,
+    });
+
+    const nextRemote: RemotePlaybackState = {
+      activeDeviceId: device.id,
+      activeDeviceName: device.name,
+      activeDeviceKind: device.kind,
+      songId: sourceState.songId,
+      positionSec,
+      durationSec: sourceState.durationSec,
+      isPlaying: sourceState.isPlaying,
+      volume: sourceState.volume,
+      isShuffle: sourceState.isShuffle,
+      repeatMode: sourceState.repeatMode,
+      queueIds: sourceState.queueIds,
+      updatedAt: Date.now(),
+    };
+    remoteStateRef.current = nextRemote;
+    setRemoteState(nextRemote);
+    setNotice(`Switched to ${device.name}`);
+  };
+
+  const handleRenameSelf = (rawName: string) => {
+    const dev = selfDeviceRef.current;
+    if (!dev) return;
+    const name = saveDeviceName(rawName);
+    const updated: ConnectedDevice = { ...dev, name };
+    setSelfDevice(updated);
+    selfDeviceRef.current = updated;
+    if (connectChannelRef.current) {
+      void connectChannelRef.current.track(updated);
+    }
+    if (!remoteStateRef.current && currentSongRef.current) {
+      publishLocalState({ activeDeviceName: name }, true);
+    }
+  };
+
+  useEffect(() => {
+    if (!userId || !selfDevice?.id) {
+      if (connectChannelRef.current) {
+        supabase.removeChannel(connectChannelRef.current);
+        connectChannelRef.current = null;
+      }
+      return;
+    }
+
+    let active = true;
+    const channel = supabase.channel(`apollo_connect_${userId}`, {
+      config: {
+        broadcast: { self: false },
+        presence: { key: selfDevice.id },
+      },
+    });
+
+    const syncPresenceList = () => {
+      if (!active) return;
+      const presenceState = channel.presenceState<ConnectedDevice>();
+      const seen = new Map<string, ConnectedDevice>();
+      for (const [key, entries] of Object.entries(presenceState)) {
+        const entry = Array.isArray(entries) ? entries[0] : null;
+        if (!entry) continue;
+        const id = entry.id || key;
+        seen.set(id, {
+          id,
+          name: entry.name || 'Web Player',
+          kind: entry.kind === 'phone' || entry.kind === 'tablet' || entry.kind === 'desktop' ? entry.kind : 'desktop',
+          onlineAt: Number(entry.onlineAt) || Date.now(),
+        });
+      }
+      setOnlineDevices([...seen.values()].sort((a, b) => a.onlineAt - b.onlineAt));
+    };
+
+    channel.on('presence', { event: 'sync' }, syncPresenceList);
+    channel.on('presence', { event: 'join' }, syncPresenceList);
+    channel.on('presence', { event: 'leave' }, syncPresenceList);
+
+    channel.on('broadcast', { event: 'request_state' }, () => {
+      if (!active || remoteStateRef.current || !currentSongRef.current) return;
+      const state = buildLocalState();
+      if (state) {
+        void channel.send({ type: 'broadcast', event: 'state_sync', payload: state });
+      }
+    });
+
+    channel.on('broadcast', { event: 'state_sync' }, ({ payload }) => {
+      if (!active || !payload || !selfDeviceRef.current) return;
+      const incoming = payload as RemotePlaybackState;
+      if (!incoming.activeDeviceId || incoming.activeDeviceId === selfDeviceRef.current.id) return;
+      if ((incoming.updatedAt || 0) < localClaimedAtRef.current) return;
+      pauseLocalForRemote();
+      remoteStateRef.current = incoming;
+      setRemoteState(incoming);
+    });
+
+    channel.on('broadcast', { event: 'claim_playback' }, ({ payload }) => {
+      if (!active || !payload || !selfDeviceRef.current) return;
+      if (payload.activeDeviceId === selfDeviceRef.current.id) return;
+      pauseLocalForRemote();
+      if (payload.state) {
+        const nextRemote = payload.state as RemotePlaybackState;
+        remoteStateRef.current = nextRemote;
+        setRemoteState(nextRemote);
+      }
+    });
+
+    channel.on('broadcast', { event: 'command' }, ({ payload }) => {
+      if (!active || !payload || !selfDeviceRef.current) return;
+      if (payload.targetDeviceId !== selfDeviceRef.current.id) return;
+      if (payload.command) commandHandlerRef.current(payload.command as ConnectCommand);
+    });
+
+    channel.subscribe((status) => {
+      if (!active || status !== 'SUBSCRIBED') return;
+      const currentDev = selfDeviceRef.current;
+      if (currentDev) void channel.track(currentDev);
+      void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfDevice.id } });
+    });
+
+    connectChannelRef.current = channel;
+
+    const hydrateFromDb = async () => {
+      const session = await loadPlaybackSession(userId);
+      if (!active || !session || !selfDeviceRef.current) return;
+      if (session.activeDeviceId === selfDeviceRef.current.id) return;
+      if (session.updatedAt <= localClaimedAtRef.current) return;
+      if (!isPlayingRef.current) {
+        remoteStateRef.current = session;
+        setRemoteState(session);
+      }
+    };
+    void hydrateFromDb();
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || !active) return;
+      void loadPlaybackSession(userId).then(session => {
+        if (!active || !session || !selfDeviceRef.current) return;
+        if (session.activeDeviceId !== selfDeviceRef.current.id && session.updatedAt > localClaimedAtRef.current) {
+          pauseLocalForRemote();
+          remoteStateRef.current = session;
+          setRemoteState(session);
+        }
+      });
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      supabase.removeChannel(channel);
+      if (connectChannelRef.current === channel) connectChannelRef.current = null;
+    };
+  }, [userId, selfDevice?.id]);
+
+  // Persist local playback position periodically while playing so locked phones
+  // remain visible to laptops opening Apollo later.
+  useEffect(() => {
+    if (!userId || !selfDevice || isRemoteActive || !isPlaying || !currentSong) return;
+    const timer = setInterval(() => {
+      publishLocalState({}, true);
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [userId, selfDevice, isRemoteActive, isPlaying, currentSong?.id]);
 
 
 
@@ -714,6 +1097,33 @@ export default function Home() {
       setMixOrder(activeTab === 'mix' && !searching);
       setPlayOrder(displayedSongs.map(item => item.id));
     }
+
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id) {
+      if (isRemoteDeviceOnline) {
+        if (remote.songId === song.id) {
+          togglePlay();
+          return;
+        }
+        sendCommand(remote.activeDeviceId, { type: 'play_song', songId: song.id, autoPlay: true });
+        const nextRemote: RemotePlaybackState = {
+          ...remote,
+          songId: song.id,
+          positionSec: 0,
+          isPlaying: true,
+          updatedAt: Date.now(),
+        };
+        remoteStateRef.current = nextRemote;
+        setRemoteState(nextRemote);
+        return;
+      }
+      // Active device is locked/offline — claim playback smoothly on this device.
+      localClaimedAtRef.current = Date.now();
+      remoteStateRef.current = null;
+      setRemoteState(null);
+    }
+
     if (currentSong?.id === song.id) {
       togglePlay();
       return;
@@ -722,14 +1132,19 @@ export default function Home() {
     ensurePlaybackAudioSession();
 
     setCurrentSong(song);
+    currentSongRef.current = song;
 
     const updatedPlays = (song.plays || 0) + 1;
     setSongs(prev =>
       prev.map(s => s.id === song.id ? { ...s, plays: updatedPlays } : s)
     );
 
+    const claimNow = Date.now();
+    localClaimedAtRef.current = claimNow;
     if (audioRef.current) {
+      pendingSeekRef.current = null;
       audioRef.current.src = song.url;
+      audioRef.current.volume = localVolumeRef.current;
       const playPromise = audioRef.current.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch((err) => {
@@ -738,6 +1153,14 @@ export default function Home() {
         });
       }
     }
+
+    const claimed = buildLocalState({
+      songId: song.id,
+      positionSec: 0,
+      isPlaying: true,
+      updatedAt: claimNow,
+    });
+    if (claimed) broadcastClaim(claimed);
 
     void supabase
       .from('songs')
@@ -750,6 +1173,22 @@ export default function Home() {
   };
 
   const togglePlay = () => {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id) {
+      if (isRemoteDeviceOnline) {
+        const nextPlaying = !remote.isPlaying;
+        const pos = interpolatePosition(remote);
+        sendCommand(remote.activeDeviceId, { type: nextPlaying ? 'play' : 'pause' });
+        const nextRemote: RemotePlaybackState = { ...remote, isPlaying: nextPlaying, positionSec: pos, updatedAt: Date.now() };
+        remoteStateRef.current = nextRemote;
+        setRemoteState(nextRemote);
+      } else {
+        switchToThisDevice();
+      }
+      return;
+    }
+
     if (!audioRef.current || !currentSong) return;
     ensurePlaybackAudioSession();
     if (!audioRef.current.paused) {
@@ -764,15 +1203,59 @@ export default function Home() {
 
   const addToQueue = (song: Song, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    setQueue(prev => [...prev, song]);
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
+      sendCommand(remote.activeDeviceId, { type: 'add_queue', songId: song.id });
+      const nextRemote = { ...remote, queueIds: [...remote.queueIds, song.id], updatedAt: Date.now() };
+      remoteStateRef.current = nextRemote;
+      setRemoteState(nextRemote);
+      setNotice('Added to queue');
+      return;
+    }
+    setQueue(prev => {
+      const updated = [...prev, song];
+      queueRef.current = updated;
+      if (currentSongRef.current) publishLocalState({ queueIds: updated.map(item => item.id) }, true);
+      return updated;
+    });
     setNotice('Added to queue');
   };
 
   const removeFromQueue = (index: number) => {
-    setQueue(prev => prev.filter((_, i) => i !== index));
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
+      sendCommand(remote.activeDeviceId, { type: 'remove_queue', index });
+      const nextRemote = { ...remote, queueIds: remote.queueIds.filter((_, i) => i !== index), updatedAt: Date.now() };
+      remoteStateRef.current = nextRemote;
+      setRemoteState(nextRemote);
+      return;
+    }
+    setQueue(prev => {
+      const updated = prev.filter((_, i) => i !== index);
+      queueRef.current = updated;
+      if (currentSongRef.current) publishLocalState({ queueIds: updated.map(item => item.id) }, true);
+      return updated;
+    });
   };
 
   const moveQueueItem = (index: number, direction: 'up' | 'down') => {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
+      const targetIdx = direction === 'up' ? index - 1 : index + 1;
+      if (targetIdx < 0 || targetIdx >= remote.queueIds.length) return;
+      sendCommand(remote.activeDeviceId, { type: 'move_queue', index, direction });
+      const nextIds = [...remote.queueIds];
+      const temp = nextIds[index];
+      nextIds[index] = nextIds[targetIdx];
+      nextIds[targetIdx] = temp;
+      const nextRemote = { ...remote, queueIds: nextIds, updatedAt: Date.now() };
+      remoteStateRef.current = nextRemote;
+      setRemoteState(nextRemote);
+      return;
+    }
     setQueue(prev => {
       const newQ = [...prev];
       const targetIdx = direction === 'up' ? index - 1 : index + 1;
@@ -780,24 +1263,117 @@ export default function Home() {
       const temp = newQ[index];
       newQ[index] = newQ[targetIdx];
       newQ[targetIdx] = temp;
+      queueRef.current = newQ;
+      if (currentSongRef.current) publishLocalState({ queueIds: newQ.map(item => item.id) }, true);
       return newQ;
     });
   };
 
+  const clearQueue = () => {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
+      sendCommand(remote.activeDeviceId, { type: 'clear_queue' });
+      const nextRemote = { ...remote, queueIds: [], updatedAt: Date.now() };
+      remoteStateRef.current = nextRemote;
+      setRemoteState(nextRemote);
+      return;
+    }
+    setQueue([]);
+    queueRef.current = [];
+    if (currentSongRef.current) publishLocalState({ queueIds: [] }, true);
+  };
+
+  const handleRemoteSeek = (seconds: number) => {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (!remote || !dev || remote.activeDeviceId === dev.id) return;
+    const clamped = remote.durationSec > 0 ? Math.max(0, Math.min(remote.durationSec, seconds)) : Math.max(0, seconds);
+    sendCommand(remote.activeDeviceId, { type: 'seek', positionSec: clamped });
+    const nextRemote = { ...remote, positionSec: clamped, updatedAt: Date.now() };
+    remoteStateRef.current = nextRemote;
+    setRemoteState(nextRemote);
+  };
+
+  const handleVolumeChange = (volume: number) => {
+    const clamped = Math.max(0, Math.min(1, volume));
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id) {
+      sendCommand(remote.activeDeviceId, { type: 'set_volume', volume: clamped });
+      const nextRemote = { ...remote, volume: clamped, updatedAt: Date.now() };
+      remoteStateRef.current = nextRemote;
+      setRemoteState(nextRemote);
+      return;
+    }
+    setLocalVolume(clamped);
+    localVolumeRef.current = clamped;
+    if (audioRef.current) audioRef.current.volume = clamped;
+    if (currentSongRef.current) publishLocalState({ volume: clamped }, false);
+  };
+
   const skipForward10 = () => {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id) {
+      handleRemoteSeek(interpolatePosition(remote) + 10);
+      return;
+    }
     if (audioRef.current) {
       audioRef.current.currentTime = Math.min(audioRef.current.duration || 0, audioRef.current.currentTime + 10);
+      publishLocalState({}, true);
     }
   };
 
   const skipBackward10 = () => {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id) {
+      handleRemoteSeek(interpolatePosition(remote) - 10);
+      return;
+    }
     if (audioRef.current) {
       audioRef.current.currentTime = Math.max(0, audioRef.current.currentTime - 10);
+      publishLocalState({}, true);
     }
   };
 
+  const toggleShuffle = () => {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id) {
+      const nextShuffle = !remote.isShuffle;
+      sendCommand(remote.activeDeviceId, { type: 'set_shuffle', isShuffle: nextShuffle });
+      const nextRemote = { ...remote, isShuffle: nextShuffle, updatedAt: Date.now() };
+      remoteStateRef.current = nextRemote;
+      setRemoteState(nextRemote);
+      return;
+    }
+    setIsShuffle(prev => {
+      const next = !prev;
+      isShuffleRef.current = next;
+      if (currentSongRef.current) publishLocalState({ isShuffle: next }, true);
+      return next;
+    });
+  };
+
   const toggleRepeatMode = () => {
-    setRepeatMode(prev => prev === 'off' ? 'all' : prev === 'all' ? 'track' : 'off');
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id) {
+      const nextMode: RepeatMode = remote.repeatMode === 'off' ? 'all' : remote.repeatMode === 'all' ? 'track' : 'off';
+      sendCommand(remote.activeDeviceId, { type: 'set_repeat', repeatMode: nextMode });
+      const nextRemote = { ...remote, repeatMode: nextMode, updatedAt: Date.now() };
+      remoteStateRef.current = nextRemote;
+      setRemoteState(nextRemote);
+      return;
+    }
+    setRepeatMode(prev => {
+      const next: RepeatMode = prev === 'off' ? 'all' : prev === 'all' ? 'track' : 'off';
+      repeatModeRef.current = next;
+      if (currentSongRef.current) publishLocalState({ repeatMode: next }, true);
+      return next;
+    });
   };
 
   const playingList = useMemo(() => {
@@ -819,7 +1395,26 @@ export default function Home() {
   }
 
   function playQueuedTrack(index: number) {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
+      const songId = remote.queueIds[index];
+      if (!songId) return;
+      sendCommand(remote.activeDeviceId, { type: 'play_queued', index });
+      const nextRemote: RemotePlaybackState = {
+        ...remote,
+        songId,
+        positionSec: 0,
+        isPlaying: true,
+        queueIds: remote.queueIds.filter((_, i) => i !== index),
+        updatedAt: Date.now(),
+      };
+      remoteStateRef.current = nextRemote;
+      setRemoteState(nextRemote);
+      return;
+    }
     const track = queue[index];
+    if (!track) return;
     removeFromQueue(index);
     if (track.id === currentSong?.id && audioRef.current) {
       audioRef.current.currentTime = 0;
@@ -827,9 +1422,26 @@ export default function Home() {
     } else playSong(track);
   }
 
-  const nextSong = () => queue.length ? playQueuedTrack(0) : stepTrack(1);
+  const nextSong = () => {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
+      sendCommand(remote.activeDeviceId, { type: 'next' });
+      return;
+    }
+    if (queue.length) playQueuedTrack(0);
+    else stepTrack(1);
+  };
 
-  const prevSong = () => stepTrack(-1);
+  const prevSong = () => {
+    const remote = remoteStateRef.current;
+    const dev = selfDeviceRef.current;
+    if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
+      sendCommand(remote.activeDeviceId, { type: 'prev' });
+      return;
+    }
+    stepTrack(-1);
+  };
 
   const handleSongEnd = () => {
     if (repeatMode === 'track' && audioRef.current) {
@@ -840,8 +1452,150 @@ export default function Home() {
       });
       return;
     }
-    if (queue.length) nextSong();
+    if (queue.length) playQueuedTrack(0);
     else stepTrack(1, true);
+  };
+
+  commandHandlerRef.current = (command: ConnectCommand) => {
+    const player = audioRef.current;
+    switch (command.type) {
+      case 'play':
+        if (player && currentSongRef.current) {
+          ensurePlaybackAudioSession();
+          player.play().catch(() => {
+            setIsPlaying(false);
+            publishLocalState({ isPlaying: false }, true);
+          });
+        }
+        break;
+      case 'pause':
+        if (player && !player.paused) player.pause();
+        break;
+      case 'toggle':
+        togglePlay();
+        break;
+      case 'seek':
+        if (player && Number.isFinite(command.positionSec)) {
+          const target = player.duration > 0 ? Math.min(player.duration, Math.max(0, command.positionSec)) : Math.max(0, command.positionSec);
+          player.currentTime = target;
+          publishLocalState({ positionSec: target }, true);
+        }
+        break;
+      case 'next':
+        if (queueRef.current.length) playQueuedTrack(0);
+        else stepTrack(1);
+        break;
+      case 'prev':
+        stepTrack(-1);
+        break;
+      case 'play_song': {
+        const track = songsByIdRef.current.get(command.songId);
+        if (track?.url) {
+          startLocalPlayback(track, 0, command.autoPlay !== false);
+          publishLocalState({ songId: track.id, positionSec: 0, isPlaying: command.autoPlay !== false }, true);
+        }
+        break;
+      }
+      case 'set_volume': {
+        const clamped = Math.max(0, Math.min(1, command.volume));
+        setLocalVolume(clamped);
+        localVolumeRef.current = clamped;
+        if (player) player.volume = clamped;
+        publishLocalState({ volume: clamped }, false);
+        break;
+      }
+      case 'set_shuffle':
+        setIsShuffle(Boolean(command.isShuffle));
+        isShuffleRef.current = Boolean(command.isShuffle);
+        publishLocalState({ isShuffle: Boolean(command.isShuffle) }, true);
+        break;
+      case 'set_repeat':
+        setRepeatMode(command.repeatMode);
+        repeatModeRef.current = command.repeatMode;
+        publishLocalState({ repeatMode: command.repeatMode }, true);
+        break;
+      case 'add_queue': {
+        const track = songsByIdRef.current.get(command.songId);
+        if (track) {
+          const updated = [...queueRef.current, track];
+          setQueue(updated);
+          queueRef.current = updated;
+          publishLocalState({ queueIds: updated.map(item => item.id) }, true);
+        }
+        break;
+      }
+      case 'clear_queue':
+        setQueue([]);
+        queueRef.current = [];
+        publishLocalState({ queueIds: [] }, true);
+        break;
+      case 'remove_queue': {
+        const updated = queueRef.current.filter((_, i) => i !== command.index);
+        setQueue(updated);
+        queueRef.current = updated;
+        publishLocalState({ queueIds: updated.map(item => item.id) }, true);
+        break;
+      }
+      case 'move_queue': {
+        const updated = [...queueRef.current];
+        const targetIdx = command.direction === 'up' ? command.index - 1 : command.index + 1;
+        if (targetIdx >= 0 && targetIdx < updated.length) {
+          const temp = updated[command.index];
+          updated[command.index] = updated[targetIdx];
+          updated[targetIdx] = temp;
+          setQueue(updated);
+          queueRef.current = updated;
+          publishLocalState({ queueIds: updated.map(item => item.id) }, true);
+        }
+        break;
+      }
+      case 'play_queued': {
+        const track = queueRef.current[command.index];
+        if (track?.url) {
+          const updated = queueRef.current.filter((_, i) => i !== command.index);
+          setQueue(updated);
+          queueRef.current = updated;
+          startLocalPlayback(track, 0, true);
+          publishLocalState({ songId: track.id, positionSec: 0, isPlaying: true, queueIds: updated.map(item => item.id) }, true);
+        }
+        break;
+      }
+      case 'transfer_here': {
+        const restoredQueue = command.queueIds
+          .map(id => songsByIdRef.current.get(id))
+          .filter((item): item is Song => Boolean(item));
+        const track = command.songId ? songsByIdRef.current.get(command.songId) ?? null : null;
+        const now = Date.now();
+        localClaimedAtRef.current = now;
+        remoteStateRef.current = null;
+        setRemoteState(null);
+        setQueue(restoredQueue);
+        queueRef.current = restoredQueue;
+        setIsShuffle(command.isShuffle);
+        isShuffleRef.current = command.isShuffle;
+        setRepeatMode(command.repeatMode);
+        repeatModeRef.current = command.repeatMode;
+        setLocalVolume(command.volume);
+        localVolumeRef.current = command.volume;
+        if (track?.url) {
+          startLocalPlayback(track, command.positionSec, command.isPlaying, () => {
+            setNotice('Playback switched here — tap Play to start audio');
+          });
+        }
+        const state = buildLocalState({
+          songId: track?.id ?? null,
+          positionSec: command.positionSec,
+          isPlaying: Boolean(track?.url && command.isPlaying),
+          volume: command.volume,
+          isShuffle: command.isShuffle,
+          repeatMode: command.repeatMode,
+          queueIds: restoredQueue.map(item => item.id),
+          updatedAt: now,
+        });
+        if (state) broadcastClaim(state);
+        break;
+      }
+    }
   };
 
   prevSongRef.current = prevSong;
@@ -869,7 +1623,7 @@ export default function Home() {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
-    if (!currentSong) {
+    if (!currentSong || isRemoteActive) {
       navigator.mediaSession.metadata = null;
       navigator.mediaSession.playbackState = 'none';
       for (const action of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto'] as const) {
@@ -907,11 +1661,13 @@ export default function Home() {
         audioRef.current.currentTime = details.seekTime;
       }
       syncMediaPositionState();
+      publishLocalState({}, true);
     });
     safeSetActionHandler('seekbackward', null);
     safeSetActionHandler('seekforward', null);
     safeSetActionHandler('stop', null);
   }, [
+    isRemoteActive,
     currentSong?.id,
     currentSong?.title,
     currentSong?.artist,
@@ -926,6 +1682,7 @@ export default function Home() {
         if (isMobilePlayerExpanded) return;
         if (isModalOpen) { setIsModalOpen(false); setDroppedFiles([]); return; }
         if (isPlaylistModalOpen) { setIsPlaylistModalOpen(false); return; }
+        if (isDevicesOpen) { setIsDevicesOpen(false); return; }
         if (isQueueOpen) setIsQueueOpen(false);
         else if (isAuthModalOpen) setIsAuthModalOpen(false);
         return;
@@ -948,7 +1705,25 @@ export default function Home() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentSong, isPlaying, playingList, isShuffle, queue, isMobilePlayerExpanded, isQueueOpen, isAuthModalOpen, isModalOpen, isPlaylistModalOpen, songToDelete]);
+  }, [currentSong, isPlaying, playingList, isShuffle, queue, isMobilePlayerExpanded, isQueueOpen, isDevicesOpen, isAuthModalOpen, isModalOpen, isPlaylistModalOpen, songToDelete, isRemoteActive, remoteState]);
+
+  const handleLoadedMetadata = () => {
+    const player = audioRef.current;
+    const pending = pendingSeekRef.current;
+    if (player && pending && currentSongRef.current?.id === pending.songId) {
+      const target = Number.isFinite(player.duration) && player.duration > 0
+        ? Math.min(player.duration, Math.max(0, pending.positionSec))
+        : Math.max(0, pending.positionSec);
+      try {
+        player.currentTime = target;
+      } catch {
+        // Ignore seek errors on unseekable streams.
+      }
+      pendingSeekRef.current = null;
+    }
+    syncMediaPositionState();
+    publishLocalState({}, true);
+  };
 
   const handleTimeUpdate = () => {
     if (audioRef.current) {
@@ -961,16 +1736,22 @@ export default function Home() {
   const handleAudioPlay = () => {
     ensurePlaybackAudioSession();
     setIsPlaying(true);
-    broadcastPlaybackState(true);
+    isPlayingRef.current = true;
+    localClaimedAtRef.current = Date.now();
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
     syncMediaPositionState();
+    const state = buildLocalState({ isPlaying: true, updatedAt: localClaimedAtRef.current });
+    if (state) broadcastClaim(state);
   };
 
   const handleAudioPause = () => {
     setIsPlaying(false);
-    broadcastPlaybackState(false);
+    isPlayingRef.current = false;
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
     syncMediaPositionState();
+    if (!remoteStateRef.current && currentSongRef.current) {
+      publishLocalState({ isPlaying: false }, true);
+    }
   };
 
   const favorites = useMemo(() => new Set(likedSongIds), [likedSongIds]);
@@ -1006,30 +1787,41 @@ export default function Home() {
   const filtering = vibeFilter !== 'all';
   const searching = Boolean(searchQuery.trim());
   const firstTrack = displayedSongs[0];
-  const playingFirst = firstTrack && isPlaying && firstTrack.id === currentSong?.id;
+  const playingFirst = firstTrack && displayPlaying && firstTrack.id === displaySong?.id;
   function playCollection(shuffle: boolean) {
     if (!firstTrack) return;
-    setIsShuffle(shuffle);
+    if (isRemoteActive && remoteState && isRemoteDeviceOnline) {
+      sendCommand(remoteState.activeDeviceId, { type: 'set_shuffle', isShuffle: shuffle });
+    } else {
+      setIsShuffle(shuffle);
+      isShuffleRef.current = shuffle;
+    }
     const choices = shuffle && displayedSongs.length > 1 ?
-      displayedSongs.filter(track => track.id !== currentSong?.id) : displayedSongs;
+      displayedSongs.filter(track => track.id !== displaySong?.id) : displayedSongs;
     playSong(shuffle ? choices[Math.floor(Math.random() * choices.length)] : firstTrack, true);
   }
   const home = activeTab === 'home' && !searching;
-  const playingMix = isPlaying && mixOrder && mix.some(song => song.id === currentSong?.id);
+  const playingMix = displayPlaying && mixOrder && mix.some(song => song.id === displaySong?.id);
   function playSelection(track: Song, selection: Song[], isMix = false, shuffle = false) {
     setPlayOrder(selection.map(song => song.id));
-    setIsShuffle(shuffle);
+    if (isRemoteActive && remoteState && isRemoteDeviceOnline) {
+      sendCommand(remoteState.activeDeviceId, { type: 'set_shuffle', isShuffle: shuffle });
+    } else {
+      setIsShuffle(shuffle);
+      isShuffleRef.current = shuffle;
+    }
     setMixOrder(isMix);
-    if (isMix && isPlaying && track.id === currentSong?.id) {
-      if (audioRef.current) audioRef.current.currentTime = 0;
+    if (isMix && displayPlaying && track.id === displaySong?.id) {
+      if (isRemoteActive) handleRemoteSeek(0);
+      else if (audioRef.current) audioRef.current.currentTime = 0;
     } else playSong(track);
   }
   function playDailyMix(shuffle: boolean) {
-    if (!shuffle && mixOrder && mix.some(song => song.id === currentSong?.id)) {
+    if (!shuffle && mixOrder && mix.some(song => song.id === displaySong?.id)) {
       togglePlay();
       return;
     }
-    const choices = shuffle && mix.length > 1 ? mix.filter(song => song.id !== currentSong?.id) : mix;
+    const choices = shuffle && mix.length > 1 ? mix.filter(song => song.id !== displaySong?.id) : mix;
     if (choices.length) playSelection(choices[shuffle ? Math.floor(Math.random() * choices.length) : 0], mix, true, shuffle);
   }
   function focusSearch() {
@@ -1124,19 +1916,31 @@ export default function Home() {
               {(searchOpen || searchQuery) && <button aria-label="Clear search" onClick={closeSearch}><X size={17}/></button>}
             </div>
             <button className={ui.add} aria-label="Add music" title="Add music" onClick={openUpload}><Plus size={20}/><span>Add music</span></button>
+            {user && (
+              <button
+                aria-label="Connect to a device"
+                title={isRemoteActive ? `Playing on ${activeDeviceName}` : 'Devices'}
+                className={ui.devices}
+                data-remote={isRemoteActive}
+                onClick={() => setIsDevicesOpen(true)}
+              >
+                <MonitorSpeaker size={21} />
+                {(isRemoteActive || otherDevices.length > 0) && <i className={ui.devicesDot} aria-hidden="true" />}
+              </button>
+            )}
             <button aria-label="View queue" title="Queue" className={ui.queue} onClick={() => setIsQueueOpen(true)}>
-              <ListMusic size={22}/>{queue.length > 0 && <span>{queue.length}</span>}
+              <ListMusic size={22}/>{displayQueue.length > 0 && <span>{displayQueue.length}</span>}
             </button>
             <button className={ui.profile} aria-label={user ? "Account settings" : "Account"} title={user ? "Settings" : "Account"} onClick={showAccount}>
               {user ? (user.user_metadata?.username?.[0] || user.email?.[0] || 'A').toUpperCase() : <UserIcon size={20}/>}
             </button>
           </div>
         </header>
-        <div ref={contentRef} className={ui.scroll} data-playing={!!currentSong}>
+        <div ref={contentRef} className={ui.scroll} data-playing={!!displaySong}>
           <div className={ui.page}>
           {(!searching || loading || libraryError || displayedSongs.length > 0) && saves.banner()}
           {home ? <MusicHome mix={mix} songs={songs} playlists={playlists} signedIn={!!user}
-            currentId={currentSong?.id} playing={isPlaying} playingMix={playingMix} loading={loading}
+            currentId={displaySong?.id} playing={displayPlaying} playingMix={playingMix} loading={loading}
             error={libraryError} retry={() => fetchSongs()} playMix={playDailyMix} onPlay={playSelection}
             onQueue={addToQueue} onLibrary={() => {setSortBy('newest'); switchLibrary('my-library');}}
             onPlaylist={id => switchLibrary('my-library', id)} onNewPlaylist={() => openPlaylist()}
@@ -1226,7 +2030,7 @@ export default function Home() {
             ) : (
               <div className={ui.tracks} data-view={viewMode}>
                 {visibleSongs.map((song, index) => {
-                  const active = song.id === currentSong?.id && isPlaying;
+                  const active = song.id === displaySong?.id && displayPlaying;
                   const liked = favorites.has(song.id);
                   return <div key={song.id} className={ui.track} data-active={active}>
                     <button className={ui.play} onClick={() => playSong(song, true)}
@@ -1260,38 +2064,57 @@ export default function Home() {
           </div>
         </div>
         <div ref={bottomBarRef} className={ui.bottomBar}>
-          {currentSong && (
+          {displaySong && (
             <div className={styles.mobileMiniPlayer}>
-              <PlaybackTime mode="mini" audio={audioRef} />
+              <PlaybackTime
+                mode="mini"
+                audio={audioRef}
+                remote={isRemoteActive && remoteState ? {
+                  positionSec: remoteState.positionSec,
+                  durationSec: remoteState.durationSec,
+                  isPlaying: remoteState.isPlaying,
+                  updatedAt: remoteState.updatedAt,
+                  onSeek: handleRemoteSeek,
+                } : undefined}
+              />
               <button type="button" className={styles.miniPlayerTrackInfo} aria-label="Open Now Playing"
                 onClick={() => setIsMobilePlayerExpanded(true)}>
-                <img {...trackArt(currentSong)} alt="" className={styles.miniPlayerArt} />
+                <img {...trackArt(displaySong)} alt="" className={styles.miniPlayerArt} />
                 <span className={styles.miniPlayerMeta}>
-                  <strong>{currentSong.title}</strong>
-                  <small>{currentSong.artist}</small>
+                  <strong>{displaySong.title}</strong>
+                  <small>{isRemoteActive ? `On ${activeDeviceName} · ` : ''}{displaySong.artist}</small>
                 </span>
               </button>
               <div className={styles.miniPlayerControls}>
                 <button
-                  className={styles.miniPlayerBtn} aria-label="Favorite" aria-pressed={favorites.has(currentSong.id)}
-                  onClick={(e) => { e.stopPropagation(); toggleLike(currentSong.id); }}
-                  style={{ color: likedSongIds.includes(currentSong.id) ? 'var(--neon-pink)' : 'var(--text-muted)' }}
+                  className={styles.miniPlayerBtn}
+                  aria-label="Connect to a device"
+                  onClick={(e) => { e.stopPropagation(); setIsDevicesOpen(true); }}
+                  style={{ color: isRemoteActive ? 'var(--accent)' : 'var(--text-muted)' }}
                 >
-                  <Heart size={20} fill={likedSongIds.includes(currentSong.id) ? 'var(--neon-pink)' : 'none'} />
+                  <MonitorSpeaker size={19} />
                 </button>
 
                 <button
-                  className={styles.miniPlayerPlayBtn} aria-label={isPlaying ? "Pause" : "Play"}
+                  className={styles.miniPlayerBtn} aria-label="Favorite" aria-pressed={favorites.has(displaySong.id)}
+                  onClick={(e) => { e.stopPropagation(); toggleLike(displaySong.id); }}
+                  style={{ color: likedSongIds.includes(displaySong.id) ? 'var(--neon-pink)' : 'var(--text-muted)' }}
+                >
+                  <Heart size={19} fill={likedSongIds.includes(displaySong.id) ? 'var(--neon-pink)' : 'none'} />
+                </button>
+
+                <button
+                  className={styles.miniPlayerPlayBtn} aria-label={displayPlaying ? "Pause" : "Play"}
                   onClick={(e) => { e.stopPropagation(); togglePlay(); }}
                 >
-                  {isPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" style={{ marginLeft: '2px' }} />}
+                  {displayPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" style={{ marginLeft: '2px' }} />}
                 </button>
 
                 <button
                   className={styles.miniPlayerBtn} aria-label="Next track"
                   onClick={(e) => { e.stopPropagation(); nextSong(); }}
                 >
-                  <SkipForward size={20} fill="currentColor" />
+                  <SkipForward size={19} fill="currentColor" />
                 </button>
               </div>
             </div>
@@ -1301,99 +2124,127 @@ export default function Home() {
         </div>
       </div>
 
-      {currentSong && (
+      {displaySong && (
         <>
           {/* Desktop Cyberdeck Player Bar */}
-          <div className={styles.cyberPlayer}>
-
-            
-            <button aria-label="Open Now Playing" className={styles.playerTrackMeta} onClick={() => setIsMobilePlayerExpanded(true)}>
-              <div className={styles.playerArtWrap}>
-                <img {...trackArt(currentSong)} alt="" />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div className={styles.playerTitleText}>{currentSong.title}</div>
-                <div className={styles.playerArtistText}>{currentSong.artist}</div>
-              </div>
-            </button>
-
-            <div className={styles.playerCenterControls}>
-              <div className={styles.controlButtons} style={{ gap: '0.6rem' }}>
-                <button 
-                  className={styles.btnControlIcon} 
-                  onClick={() => setIsShuffle(!isShuffle)}
-                  style={{ color: isShuffle ? 'var(--neon-cyan)' : 'var(--text-muted)' }}
-                  title={isShuffle ? "Shuffle On" : "Shuffle Off"}
-                >
-                  <Shuffle size={16} />
-                </button>
-
-                <button className={styles.btnControlIcon} onClick={skipBackward10} title="Rewind 10s">
-                  <RotateCcw size={17} />
-                </button>
-
-                <button className={styles.btnControlIcon} onClick={prevSong} title="Previous Song">
-                  <SkipBack size={20} fill="currentColor" />
-                </button>
-
-                <button className={styles.btnPlayMain} onClick={togglePlay} title={isPlaying ? "Pause" : "Play"}>
-                  {isPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />}
-                </button>
-
-                <button className={styles.btnControlIcon} onClick={nextSong} title="Next Song">
-                  <SkipForward size={20} fill="currentColor" />
-                </button>
-
-                <button className={styles.btnControlIcon} onClick={skipForward10} title="Skip 10s">
-                  <RotateCw size={17} />
-                </button>
-
-                <button 
-                  className={styles.btnControlIcon} 
-                  onClick={toggleRepeatMode}
-                  style={{ color: repeatMode !== 'off' ? 'var(--neon-pink)' : 'var(--text-muted)' }}
-                  title={`Repeat: ${repeatMode}`}
-                >
-                  {repeatMode === 'track' ? <Repeat1 size={17} /> : <Repeat size={17} />}
-                </button>
-              </div>
-              
-              <PlaybackTime mode="desktop" audio={audioRef} />
-            </div>
-
-            <div className={styles.playerRightExtras}>
-              <button 
-                className={styles.btnControlIcon} 
-                onClick={() => setIsQueueOpen(true)}
-                style={{ color: queue.length > 0 ? 'var(--neon-amber)' : 'inherit' }}
-                title="View Queue"
-              >
-                <ListMusic size={18} />
+          <div className={styles.cyberPlayer} data-remote={isRemoteActive}>
+            <div className={styles.playerMainRow}>
+              <button aria-label="Open Now Playing" className={styles.playerTrackMeta} onClick={() => setIsMobilePlayerExpanded(true)}>
+                <div className={styles.playerArtWrap}>
+                  <img {...trackArt(displaySong)} alt="" />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div className={styles.playerTitleText}>{displaySong.title}</div>
+                  <div className={styles.playerArtistText}>{displaySong.artist}</div>
+                </div>
               </button>
 
-              <div className={styles.volumeBar}>
-                <Volume2 size={18} style={{ color: 'var(--neon-cyan)' }} />
-                <div 
-                  className={styles.progressTrackCyber} 
-                  style={{ height: '5px' }}
-                  onClick={(e) => {
-                    if(!audioRef.current) return;
-                    const bounds = e.currentTarget.getBoundingClientRect();
-                    audioRef.current.volume = Math.max(0, Math.min(1, (e.clientX - bounds.left) / bounds.width));
-                  }}
-                >
-                  <div className={styles.progressFillCyber} style={{ width: `${(audioRef.current?.volume ?? 1) * 100}%` }}></div>
+              <div className={styles.playerCenterControls}>
+                <div className={styles.controlButtons} style={{ gap: '0.6rem' }}>
+                  <button 
+                    className={styles.btnControlIcon} 
+                    onClick={toggleShuffle}
+                    style={{ color: displayShuffle ? 'var(--neon-cyan)' : 'var(--text-muted)' }}
+                    title={displayShuffle ? "Shuffle On" : "Shuffle Off"}
+                  >
+                    <Shuffle size={16} />
+                  </button>
+
+                  <button className={styles.btnControlIcon} onClick={skipBackward10} title="Rewind 10s">
+                    <RotateCcw size={17} />
+                  </button>
+
+                  <button className={styles.btnControlIcon} onClick={prevSong} title="Previous Song">
+                    <SkipBack size={20} fill="currentColor" />
+                  </button>
+
+                  <button className={styles.btnPlayMain} onClick={togglePlay} title={displayPlaying ? "Pause" : "Play"}>
+                    {displayPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />}
+                  </button>
+
+                  <button className={styles.btnControlIcon} onClick={nextSong} title="Next Song">
+                    <SkipForward size={20} fill="currentColor" />
+                  </button>
+
+                  <button className={styles.btnControlIcon} onClick={skipForward10} title="Skip 10s">
+                    <RotateCw size={17} />
+                  </button>
+
+                  <button 
+                    className={styles.btnControlIcon} 
+                    onClick={toggleRepeatMode}
+                    style={{ color: displayRepeat !== 'off' ? 'var(--neon-pink)' : 'var(--text-muted)' }}
+                    title={`Repeat: ${displayRepeat}`}
+                  >
+                    {displayRepeat === 'track' ? <Repeat1 size={17} /> : <Repeat size={17} />}
+                  </button>
                 </div>
+                
+                <PlaybackTime
+                  mode="desktop"
+                  audio={audioRef}
+                  remote={isRemoteActive && remoteState ? {
+                    positionSec: remoteState.positionSec,
+                    durationSec: remoteState.durationSec,
+                    isPlaying: remoteState.isPlaying,
+                    updatedAt: remoteState.updatedAt,
+                    onSeek: handleRemoteSeek,
+                  } : undefined}
+                />
               </div>
 
+              <div className={styles.playerRightExtras}>
+                <button
+                  className={styles.btnControlIcon}
+                  onClick={() => setIsDevicesOpen(true)}
+                  style={{ color: isRemoteActive ? 'var(--accent)' : 'inherit' }}
+                  aria-label="Connect to a device"
+                  title={isRemoteActive ? `Playing on ${activeDeviceName}` : 'Connect to a device'}
+                >
+                  <MonitorSpeaker size={18} />
+                </button>
+
+                <button 
+                  className={styles.btnControlIcon} 
+                  onClick={() => setIsQueueOpen(true)}
+                  style={{ color: displayQueue.length > 0 ? 'var(--neon-amber)' : 'inherit' }}
+                  title="View Queue"
+                >
+                  <ListMusic size={18} />
+                </button>
+
+                <div className={styles.volumeBar}>
+                  <Volume2 size={18} style={{ color: 'var(--neon-cyan)' }} />
+                  <div 
+                    className={styles.progressTrackCyber} 
+                    style={{ height: '5px' }}
+                    onClick={(e) => {
+                      const bounds = e.currentTarget.getBoundingClientRect();
+                      handleVolumeChange((e.clientX - bounds.left) / bounds.width);
+                    }}
+                  >
+                    <div className={styles.progressFillCyber} style={{ width: `${displayVolume * 100}%` }}></div>
+                  </div>
+                </div>
+              </div>
             </div>
+
+            {isRemoteActive && (
+              <RemoteDeviceBanner
+                deviceName={activeDeviceName}
+                deviceKind={activeDeviceKind}
+                isPlaying={displayPlaying}
+                onSwitchHere={switchToThisDevice}
+                onOpenDevices={() => setIsDevicesOpen(true)}
+              />
+            )}
           </div>
 
           {/* Full-Screen Mobile Player Sheet */}
           {isMobilePlayerExpanded && (
             <dialog ref={element => { if (element && !element.open) element.showModal(); }}
               onCancel={() => setIsMobilePlayerExpanded(false)} aria-label="Now Playing" className={styles.mobileExpandedSheet}>
-              <img className={styles.artBackdrop} alt="" {...trackArt(currentSong)} />
+              <img className={styles.artBackdrop} alt="" {...trackArt(displaySong)} />
               <div className={styles.mobileSheetHeader}>
                 <button 
                   className={styles.mobileSheetCloseBtn} aria-label="Close player"
@@ -1402,42 +2253,52 @@ export default function Home() {
                   <ChevronDown size={28} />
                 </button>
                 <div className={styles.mobileSheetHeaderTitle}>
-                  Now Playing
+                  {isRemoteActive ? `On ${activeDeviceName}` : 'Now Playing'}
                 </div>
                 <button 
-                  className={styles.mobileSheetCloseBtn} aria-label="Favorite" aria-pressed={favorites.has(currentSong.id)}
-                  onClick={() => toggleLike(currentSong.id)}
-                  style={{ color: likedSongIds.includes(currentSong.id) ? 'var(--neon-pink)' : 'var(--text-muted)' }}
+                  className={styles.mobileSheetCloseBtn} aria-label="Favorite" aria-pressed={favorites.has(displaySong.id)}
+                  onClick={() => toggleLike(displaySong.id)}
+                  style={{ color: likedSongIds.includes(displaySong.id) ? 'var(--neon-pink)' : 'var(--text-muted)' }}
                 >
-                  <Heart size={22} fill={likedSongIds.includes(currentSong.id) ? 'var(--neon-pink)' : 'none'} />
+                  <Heart size={22} fill={likedSongIds.includes(displaySong.id) ? 'var(--neon-pink)' : 'none'} />
                 </button>
               </div>
 
               <div className={styles.mobileSheetBody}>
                 <div className={styles.mobileSheetArtWrap}>
                   <img 
-                    {...trackArt(currentSong)}
-                    alt={currentSong.title} 
-                    className={`${styles.mobileSheetArt} ${isPlaying ? styles.isVinylSpinning : ''}`} 
+                    {...trackArt(displaySong)}
+                    alt={displaySong.title} 
+                    className={`${styles.mobileSheetArt} ${displayPlaying ? styles.isVinylSpinning : ''}`} 
                   />
                   <div className={styles.mobileSheetArtGlow} />
                 </div>
 
                 <div className={styles.mobileSheetMeta}>
                   <h2 className="gradient-text-flashy" style={{ fontSize: '1.6rem', fontWeight: 800, margin: 0 }}>
-                    {currentSong.title}
+                    {displaySong.title}
                   </h2>
                   <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', marginTop: '0.25rem' }}>
-                    {currentSong.artist} {currentSong.album ? `• ${currentSong.album}` : ''}
+                    {displaySong.artist} {displaySong.album ? `• ${displaySong.album}` : ''}
                   </p>
                 </div>
 
-                <PlaybackTime audio={audioRef} mode="full" />
+                <PlaybackTime
+                  audio={audioRef}
+                  mode="full"
+                  remote={isRemoteActive && remoteState ? {
+                    positionSec: remoteState.positionSec,
+                    durationSec: remoteState.durationSec,
+                    isPlaying: remoteState.isPlaying,
+                    updatedAt: remoteState.updatedAt,
+                    onSeek: handleRemoteSeek,
+                  } : undefined}
+                />
                 <div className={styles.mobileSheetControlsRow}>
                   <button 
                     className={styles.btnControlIcon} 
-                    aria-label="Shuffle" aria-pressed={isShuffle} onClick={() => setIsShuffle(!isShuffle)}
-                    style={{ color: isShuffle ? 'var(--neon-cyan)' : 'var(--text-muted)' }}
+                    aria-label="Shuffle" aria-pressed={displayShuffle} onClick={toggleShuffle}
+                    style={{ color: displayShuffle ? 'var(--neon-cyan)' : 'var(--text-muted)' }}
                   >
                     <Shuffle size={22} />
                   </button>
@@ -1446,8 +2307,8 @@ export default function Home() {
                     <SkipBack size={32} fill="currentColor" />
                   </button>
 
-                  <button className={styles.mobileSheetPlayBtnMain} aria-label={isPlaying ? "Pause" : "Play"} onClick={togglePlay}>
-                    {isPlaying ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" style={{ marginLeft: '4px' }} />}
+                  <button className={styles.mobileSheetPlayBtnMain} aria-label={displayPlaying ? "Pause" : "Play"} onClick={togglePlay}>
+                    {displayPlaying ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" style={{ marginLeft: '4px' }} />}
                   </button>
 
                   <button className={styles.btnControlIcon} aria-label="Next track" onClick={nextSong}>
@@ -1456,20 +2317,27 @@ export default function Home() {
 
                   <button 
                     className={styles.btnControlIcon} 
-                    aria-label={'Repeat ' + repeatMode} onClick={toggleRepeatMode}
-                    style={{ color: repeatMode !== 'off' ? 'var(--neon-pink)' : 'var(--text-muted)' }}
+                    aria-label={'Repeat ' + displayRepeat} onClick={toggleRepeatMode}
+                    style={{ color: displayRepeat !== 'off' ? 'var(--neon-pink)' : 'var(--text-muted)' }}
                   >
-                    {repeatMode === 'track' ? <Repeat1 size={22} /> : <Repeat size={22} />}
+                    {displayRepeat === 'track' ? <Repeat1 size={22} /> : <Repeat size={22} />}
                   </button>
                 </div>
 
                 <div className={styles.mobileSheetToolsRow}>
+                  <button
+                    className="btn-cyber-outline"
+                    style={{ flex: 1, fontSize: '0.8rem', padding: '0.55rem', color: isRemoteActive ? 'var(--accent)' : undefined, borderColor: isRemoteActive ? 'var(--border-neon)' : undefined }}
+                    onClick={() => { setIsMobilePlayerExpanded(false); setIsDevicesOpen(true); }}
+                  >
+                    <DeviceIcon kind={activeDeviceKind} size={17} /> {isRemoteActive ? activeDeviceName : 'Devices'}
+                  </button>
                   <button 
                     className="btn-cyber-outline" 
                     style={{ flex: 1, fontSize: '0.8rem', padding: '0.55rem' }} 
                     onClick={() => { setIsMobilePlayerExpanded(false); setIsQueueOpen(true); }}
                   >
-                    <ListMusic size={18} /> Queue ({queue.length})
+                    <ListMusic size={18} /> Queue ({displayQueue.length})
                   </button>
                 </div>
               </div>
@@ -1536,8 +2404,8 @@ export default function Home() {
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{user.email}</p>
                 </div>
                 {appearance.settings}
-                <button className="btn-cyber-outline" aria-pressed={isPartyMode} onClick={() => setIsPartyMode(!isPartyMode)}>
-                  <Radio size={16}/> Party Sync · {isPartyMode ? 'On' : 'Off'}
+                <button className="btn-cyber-outline" onClick={() => { setIsAuthModalOpen(false); setIsDevicesOpen(true); }}>
+                  <MonitorSpeaker size={16}/> Connected devices · {onlineDevices.length || 1}
                 </button>
                 <button 
                   className="btn-cyber-outline" 
@@ -1661,7 +2529,7 @@ export default function Home() {
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                 <ListMusic size={22} style={{ color: 'var(--neon-amber)' }} />
                 <h3 className="gradient-text-flashy" style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>
-                  Next up ({queue.length})
+                  Next up ({displayQueue.length})
                 </h3>
               </div>
               <button className="btn-cyber-outline" style={{ padding: '0.35rem 0.6rem' }} aria-label="Close queue" onClick={() => setIsQueueOpen(false)}>
@@ -1670,42 +2538,60 @@ export default function Home() {
             </div>
 
             {/* Currently Playing Card */}
-            {currentSong && (
+            {displaySong && (
               <button className={styles.queuedNow} onClick={togglePlay}>
-                <img {...trackArt(currentSong)} alt="" />
-                <span><small>Now playing</small><strong>{currentSong.title}</strong>{currentSong.artist}</span>
-                {isPlaying ? <Pause size={21} fill="currentColor"/> : <Play size={21} fill="currentColor"/>}
+                <img {...trackArt(displaySong)} alt="" />
+                <span><small>{isRemoteActive ? `Playing on ${activeDeviceName}` : 'Now playing'}</small><strong>{displaySong.title}</strong>{displaySong.artist}</span>
+                {displayPlaying ? <Pause size={21} fill="currentColor"/> : <Play size={21} fill="currentColor"/>}
               </button>
             )}
             <div className={styles.queueList}>
-              {queue.length === 0 ? (
+              {displayQueue.length === 0 ? (
                 <div className={styles.queueHint}>
                   Tap the plus beside a track to add it here.
                 </div>
-              ) : queue.map((item, idx) => (
+              ) : displayQueue.map((item, idx) => (
                 <div key={item.id + '-' + idx} className={styles.queueRow}>
                   <button className={styles.queuedTrack} aria-label={'Play ' + item.title} onClick={() => playQueuedTrack(idx)}>
                     <img {...trackArt(item)} alt="" />
                     <span><strong>{item.title}</strong>{item.artist}</span>
                   </button>
                   <button className={styles.btnControlIcon} aria-label="Move up" onClick={() => moveQueueItem(idx, 'up')} disabled={idx === 0}><ArrowUp size={17} /></button>
-                  <button className={styles.btnControlIcon} aria-label="Move down" onClick={() => moveQueueItem(idx, 'down')} disabled={idx === queue.length - 1}><ArrowDown size={17} /></button>
+                  <button className={styles.btnControlIcon} aria-label="Move down" onClick={() => moveQueueItem(idx, 'down')} disabled={idx === displayQueue.length - 1}><ArrowDown size={17} /></button>
                   <button className={styles.btnControlIcon} aria-label="Remove from queue" onClick={() => removeFromQueue(idx)}><Trash2 size={17} /></button>
                 </div>
               ))}
             </div>
 
-            {queue.length > 0 && (
+            {displayQueue.length > 0 && (
               <button 
                 className="btn-cyber-outline" 
                 style={{ width: '100%', marginTop: '1rem', fontSize: '0.8rem', color: 'var(--neon-pink)' }}
-                onClick={() => setQueue([])}
+                onClick={clearQueue}
               >
                 Clear Queue
               </button>
             )}
           </div>
         </div>
+      )}
+
+      {isDevicesOpen && user && selfDevice && (
+        <DeviceConnectDrawer
+          selfDevice={selfDevice}
+          otherDevices={otherDevices}
+          activeDeviceId={activeDeviceId}
+          activeDeviceName={activeDeviceName}
+          activeDeviceKind={activeDeviceKind}
+          isRemoteActive={isRemoteActive}
+          isRemoteOnline={isRemoteDeviceOnline}
+          isPlaying={displayPlaying}
+          songTitle={displaySong?.title}
+          songArtist={displaySong?.artist}
+          onClose={() => setIsDevicesOpen(false)}
+          onSelectDevice={selectDevice}
+          onRenameSelf={handleRenameSelf}
+        />
       )}
 
       {songToDelete && (
@@ -1784,8 +2670,11 @@ export default function Home() {
         playsInline
         onPlay={handleAudioPlay}
         onPause={handleAudioPause}
-        onLoadedMetadata={syncMediaPositionState}
-        onSeeked={syncMediaPositionState}
+        onLoadedMetadata={handleLoadedMetadata}
+        onSeeked={() => {
+          syncMediaPositionState();
+          if (!remoteStateRef.current && currentSongRef.current) publishLocalState({}, true);
+        }}
         onRateChange={syncMediaPositionState}
         onTimeUpdate={handleTimeUpdate}
         onError={() => { if (audioRef.current?.hasAttribute('src')) setNotice('Playback failed. Try another track or refresh.'); }}

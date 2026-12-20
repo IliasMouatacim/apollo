@@ -26,14 +26,16 @@
 .find input::placeholder { color: var(--subtle, var(--text-secondary)); }
 .find input::-webkit-search-cancel-button { display: none; }
 .find:focus-within { border-color: var(--header-ink); }
-.find button, .bar .queue, .bar .profile, .bar .add { flex-shrink: 0; height: 42px; min-width: 42px; border-radius: var(--control-radius); display: grid; place-items: center; }
-.bar .queue { position: relative; }
+.find button, .bar .queue, .bar .devices, .bar .profile, .bar .add { flex-shrink: 0; height: 42px; min-width: 42px; border-radius: var(--control-radius); display: grid; place-items: center; }
+.bar .queue, .bar .devices { position: relative; }
 .queue span { position: absolute; right: 0; top: 0; font-size: 11px; background: var(--header-action); color: var(--header); border-radius: 20px; padding: 2px 6px; }
+.devicesDot { position: absolute; right: 7px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--header-action); box-shadow: 0 0 0 2px var(--header); }
+.bar .devices[data-remote='true'] { color: var(--header-action); }
 .bar .profile { background: var(--header-action); color: var(--header); font-weight: 700; font-size: 17px; }
 .bar .add { display: flex; gap: 6px; font-size: 14px; font-weight: 600; padding: 0 17px; background: var(--tint); border: 1px solid var(--tint); border-radius: var(--control-radius); }
-.bar .queue:hover, .bar .add:hover { background-color: var(--tint); color: var(--header-ink); }
+.bar .queue:hover, .bar .devices:hover, .bar .add:hover { background-color: var(--tint); color: var(--header-ink); }
 .scroll { overflow: auto; overscroll-behavior-y: contain; flex: 1; min-height: 0; padding-bottom: 50px; }
-@media (min-width: 769px) { .scroll[data-playing=true] { padding-bottom: 136px; } }
+@media (min-width: 769px) { .scroll[data-playing=true] { padding-bottom: 156px; } }
 .page { padding-top: 6px; }
 .collection { display: flex; align-items: center; gap: clamp(20px,3vw,50px); padding: 32px 4%; border-radius: var(--panel-radius); background: linear-gradient(120deg,var(--bg-elevated),var(--bg-surface)); }
 .collection h1 { font-size: clamp(36px,4vw,70px); letter-spacing: -.045em; margin-bottom: 6px; overflow-wrap: anywhere; }
