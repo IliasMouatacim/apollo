@@ -1,0 +1,58 @@
+// Keeping playback going on a locked phone, where the page only runs while
+// audio plays: the next track is chosen and downloaded ahead of time, and a
+// track that fails to load gets a fresh link and one retry before Apollo
+// moves on, instead of stopping.
+
+type TrackRef = { id: string };
+
+/**
+ * The storage path inside a Supabase signed URL, so an expired link can be
+ * signed again. Returns null for anything that is not a signed media URL.
+ */
+export function storagePathFromSignedUrl(url: string, bucket = 'media'): string | null {
+  try {
+    const parsed = new URL(url);
+    const marker = `/storage/v1/object/sign/${bucket}/`;
+    const at = parsed.pathname.indexOf(marker);
+    if (at === -1) return null;
+    const path = decodeURIComponent(parsed.pathname.slice(at + marker.length));
+    return path && !path.includes('..') ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The track that plays when the current one ends on its own, matching the
+ * player's rules: the queue first, then the next in the list, a random
+ * other track when shuffling, and nothing after the last track when repeat
+ * is off.
+ */
+export function chooseAutoNext<T extends TrackRef>(
+  queue: T[],
+  list: T[],
+  currentId: string | undefined,
+  options: { shuffle: boolean; repeat: 'off' | 'all' | 'track' },
+  random = Math.random,
+): T | null {
+  if (options.repeat === 'track') return null;
+  if (queue.length) return queue[0];
+  if (!currentId || !list.length) return null;
+  const index = list.findIndex(track => track.id === currentId);
+  if (index === -1) return null;
+  const count = list.length;
+  if (!options.shuffle && options.repeat === 'off' && index === count - 1) return null;
+  const offset = options.shuffle && count > 1 ? 1 + Math.floor(random() * (count - 1)) : 1;
+  const next = list[(index + offset) % count];
+  return next.id === currentId ? null : next;
+}
+
+/** When to start downloading the next track: this close to the end of the current one. */
+export const PRELOAD_LEAD_SECONDS = 45;
+/** Larger files are left to stream normally rather than held in memory. */
+export const PRELOAD_MAX_BYTES = 60 * 1024 * 1024;
+
+/** How a failed track is handled: a fresh link and one retry, then the next track. */
+export function recoveryStep(attemptsForTrack: number): 'retry' | 'skip' {
+  return attemptsForTrack < 1 ? 'retry' : 'skip';
+}
