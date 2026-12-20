@@ -1,121 +1,72 @@
 import { supabase } from './supabase';
+import {
+  DEVICE_NAME_KEY,
+  clampVolume,
+  createTabDevice,
+  detectDeviceInfo,
+  normalizeDeviceKind,
+  normalizeRepeatMode,
+  renewTabId,
+  type ConnectedDevice,
+  type RemotePlaybackState,
+} from './connect-model';
 
-export type DeviceKind = 'phone' | 'tablet' | 'desktop';
+export * from './connect-model';
 
-export type ConnectedDevice = {
-  id: string;
-  name: string;
-  kind: DeviceKind;
-  onlineAt: number;
-};
-
-export type RepeatMode = 'off' | 'all' | 'track';
-
-export type RemotePlaybackState = {
-  activeDeviceId: string;
-  activeDeviceName: string;
-  activeDeviceKind: DeviceKind;
-  songId: string | null;
-  positionSec: number;
-  durationSec: number;
-  isPlaying: boolean;
-  volume: number;
-  isShuffle: boolean;
-  repeatMode: RepeatMode;
-  queueIds: string[];
-  updatedAt: number;
-};
-
-export type ConnectCommand =
-  | { type: 'play' }
-  | { type: 'pause' }
-  | { type: 'toggle' }
-  | { type: 'seek'; positionSec: number }
-  | { type: 'next' }
-  | { type: 'prev' }
-  | { type: 'play_song'; songId: string; autoPlay?: boolean }
-  | { type: 'set_volume'; volume: number }
-  | { type: 'set_shuffle'; isShuffle: boolean }
-  | { type: 'set_repeat'; repeatMode: RepeatMode }
-  | { type: 'add_queue'; songId: string }
-  | { type: 'clear_queue' }
-  | { type: 'remove_queue'; index: number }
-  | { type: 'move_queue'; index: number; direction: 'up' | 'down' }
-  | { type: 'play_queued'; index: number }
-  | {
-      type: 'transfer_here';
-      songId: string | null;
-      positionSec: number;
-      isPlaying: boolean;
-      volume: number;
-      isShuffle: boolean;
-      repeatMode: RepeatMode;
-      queueIds: string[];
-    };
-
-const DEVICE_ID_KEY = 'apollo_connect_device_id';
-const DEVICE_NAME_KEY = 'apollo_connect_device_name';
 const MAX_PLAYING_AGE_MS = 2 * 60 * 60 * 1000;
 const MAX_PAUSED_AGE_MS = 30 * 60 * 1000;
+const TAB_CHANNEL = 'apollo_connect_tabs';
 
-export function detectDeviceInfo(): { name: string; kind: DeviceKind } {
-  if (typeof navigator === 'undefined') {
-    return { name: 'Web Player', kind: 'desktop' };
+function storage(kind: 'localStorage' | 'sessionStorage'): Storage | undefined {
+  try {
+    return typeof window === 'undefined' ? undefined : window[kind];
+  } catch {
+    return undefined;
   }
-  const ua = navigator.userAgent || '';
-  const platform = navigator.platform || '';
-  const isIpadDesktop = platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-
-  if (/iPhone/i.test(ua)) return { name: 'iPhone', kind: 'phone' };
-  if (/iPad/i.test(ua) || isIpadDesktop) return { name: 'iPad', kind: 'tablet' };
-  if (/Android/i.test(ua)) {
-    if (/Mobile/i.test(ua)) return { name: 'Android Phone', kind: 'phone' };
-    return { name: 'Android Tablet', kind: 'tablet' };
-  }
-  if (/CrOS/i.test(ua)) return { name: 'Chromebook', kind: 'desktop' };
-  if (/Macintosh|Mac OS X/i.test(ua)) return { name: 'Mac', kind: 'desktop' };
-  if (/Windows/i.test(ua)) return { name: 'Windows PC', kind: 'desktop' };
-  if (/Linux/i.test(ua)) return { name: 'Linux PC', kind: 'desktop' };
-  return { name: 'Web Player', kind: 'desktop' };
 }
 
-function generateId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
+let devicePromise: Promise<ConnectedDevice> | null = null;
 
-export function getOrCreateDevice(): ConnectedDevice {
-  const detected = detectDeviceInfo();
-  let id = '';
-  let savedName = '';
-  try {
-    id = sessionStorage.getItem(DEVICE_ID_KEY) || '';
-    if (!id) {
-      id = generateId();
-      sessionStorage.setItem(DEVICE_ID_KEY, id);
-    }
-  } catch {
-    id = generateId();
-  }
-  try {
-    savedName = (localStorage.getItem(DEVICE_NAME_KEY) || '').trim();
-  } catch {
-    savedName = '';
-  }
-  return {
-    id,
-    name: savedName || detected.name,
-    kind: detected.kind,
-    onlineAt: Date.now(),
-  };
+/**
+ * This tab's Connect identity. "Duplicate tab" copies sessionStorage, so
+ * ask the other tabs of this browser whether the ID is taken and pick a
+ * new one if it is. The answer comes within a few milliseconds; the wait
+ * only matters when no other tab is open.
+ */
+export function claimTabDevice(waitMs = 150): Promise<ConnectedDevice> {
+  if (devicePromise) return devicePromise;
+  devicePromise = (async () => {
+    let device = createTabDevice(storage('localStorage'), storage('sessionStorage'));
+    if (typeof BroadcastChannel === 'undefined') return device;
+
+    const tabs = new BroadcastChannel(TAB_CHANNEL);
+    const taken = await new Promise<boolean>(resolve => {
+      const timer = setTimeout(() => resolve(false), waitMs);
+      tabs.onmessage = event => {
+        if (event.data?.type === 'taken' && event.data.id === device.id) {
+          clearTimeout(timer);
+          resolve(true);
+        }
+      };
+      tabs.postMessage({ type: 'probe', id: device.id });
+    });
+    if (taken) device = renewTabId(device, storage('sessionStorage'));
+
+    // Stays open for the life of the page to answer later duplicates.
+    const ownId = device.id;
+    tabs.onmessage = event => {
+      if (event.data?.type === 'probe' && event.data.id === ownId) {
+        tabs.postMessage({ type: 'taken', id: ownId });
+      }
+    };
+    return device;
+  })();
+  return devicePromise;
 }
 
 export function saveDeviceName(rawName: string): string {
   const cleaned = rawName.trim().slice(0, 36);
-  const fallback = detectDeviceInfo().name;
-  const finalName = cleaned || fallback;
+  const finalName = cleaned || detectDeviceInfo().name;
   try {
     if (cleaned) localStorage.setItem(DEVICE_NAME_KEY, cleaned);
     else localStorage.removeItem(DEVICE_NAME_KEY);
@@ -123,35 +74,6 @@ export function saveDeviceName(rawName: string): string {
     // Ignore storage errors on restricted browsers.
   }
   return finalName;
-}
-
-export function interpolatePosition(
-  state: Pick<RemotePlaybackState, 'positionSec' | 'durationSec' | 'isPlaying' | 'updatedAt'>,
-  now = Date.now(),
-): number {
-  const base = Number.isFinite(state.positionSec) && state.positionSec > 0 ? state.positionSec : 0;
-  const elapsed = state.isPlaying && Number.isFinite(state.updatedAt)
-    ? Math.max(0, (now - state.updatedAt) / 1000)
-    : 0;
-  const raw = base + elapsed;
-  if (Number.isFinite(state.durationSec) && state.durationSec > 0) {
-    return Math.min(state.durationSec, raw);
-  }
-  return raw;
-}
-
-function clampVolume(value: unknown): number {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 1;
-  return Math.max(0, Math.min(1, num));
-}
-
-function normalizeDeviceKind(value: unknown): DeviceKind {
-  return value === 'phone' || value === 'tablet' || value === 'desktop' ? value : 'desktop';
-}
-
-function normalizeRepeatMode(value: unknown): RepeatMode {
-  return value === 'all' || value === 'track' ? value : 'off';
 }
 
 export async function loadPlaybackSession(userId: string): Promise<RemotePlaybackState | null> {

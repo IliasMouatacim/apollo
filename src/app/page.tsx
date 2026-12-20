@@ -12,16 +12,17 @@ import {
 import PlaybackTime from '@/components/PlaybackTime';
 import { DeviceConnectDrawer, DeviceIcon, RemoteDeviceBanner } from '@/components/DeviceConnect';
 import {
-  getOrCreateDevice,
+  claimTabDevice,
+  groupOtherDevices,
   interpolatePosition,
-  loadPlaybackSession,
+  isSameBrowser,
   saveDeviceName,
-  savePlaybackSession,
   type ConnectCommand,
   type ConnectedDevice,
   type RemotePlaybackState,
   type RepeatMode,
 } from '@/lib/device-connect';
+import { useConnectChannel } from '@/lib/use-connect-channel';
 import { resolveMedia } from '@/lib/private-media';
 import { deleteSong, removeUnusedSongMedia } from '@/lib/delete-song';
 import { useBackgroundSaves } from '@/components/BackgroundSaves';
@@ -111,14 +112,10 @@ export default function Home() {
 
   // Apollo Connect (Spotify Connect-style multi-device playback)
   const [selfDevice, setSelfDevice] = useState<ConnectedDevice | null>(null);
-  const [onlineDevices, setOnlineDevices] = useState<ConnectedDevice[]>([]);
   const [remoteState, setRemoteState] = useState<RemotePlaybackState | null>(null);
   const [isDevicesOpen, setIsDevicesOpen] = useState(false);
   const [localVolume, setLocalVolume] = useState(1);
-  const connectChannelRef = useRef<any>(null);
-  const localClaimedAtRef = useRef<number>(0);
   const pendingSeekRef = useRef<{ songId: string; positionSec: number } | null>(null);
-  const lastPersistRef = useRef<number>(0);
 
   // Dynamic Search, Sort & Filtering State
   const [loadedLibrary, setLoadedLibrary] = useState<string>();
@@ -186,7 +183,9 @@ export default function Home() {
 
   useEffect(() => {
     ensurePlaybackAudioSession();
-    setSelfDevice(getOrCreateDevice());
+    let mounted = true;
+    void claimTabDevice().then(device => { if (mounted) setSelfDevice(device); });
+    return () => { mounted = false; };
   }, []);
 
   useEffect(() => {
@@ -274,7 +273,6 @@ export default function Home() {
     setPlayOrder([]);
     setActivePlaylistId(null);
     setRemoteState(null);
-    setOnlineDevices([]);
     setIsDevicesOpen(false);
     setIsModalOpen(false);
     setDroppedFiles([]);
@@ -426,7 +424,6 @@ export default function Home() {
     setQueue([]);
     setPlaylists([]);
     setRemoteState(null);
-    setOnlineDevices([]);
     setIsDevicesOpen(false);
     setIsAuthModalOpen(false);
   };
@@ -483,14 +480,28 @@ export default function Home() {
     switchLibrary('my-library', updated.id);
   }
 
-  // Apollo Connect: always-on per-user Presence + Broadcast + playback_sessions persistence.
-  // Payloads carry only song IDs and transport state (never signed media URLs).
+  // Apollo Connect: the transport lives in useConnectChannel; this component
+  // owns the player and decides what each state change or command does.
+  const connect = useConnectChannel(userId, selfDevice, {
+    localState: () => (remoteStateRef.current || !currentSongRef.current ? null : buildLocalState()),
+    isPlayingLocally: () => isPlayingRef.current,
+    isRemoteActive: () => Boolean(remoteStateRef.current),
+    onRemote: state => {
+      pauseLocalForRemote();
+      remoteStateRef.current = state;
+      setRemoteState(state);
+    },
+    onCommand: command => commandHandlerRef.current(command),
+  });
+  const { onlineDevices } = connect;
   const songsById = useMemo(() => new Map(songs.map(song => [song.id, song])), [songs]);
   const isRemoteActive = Boolean(remoteState && selfDevice && remoteState.activeDeviceId !== selfDevice.id);
+  // One entry per browser: other tabs of this browser are not listed as devices.
   const otherDevices = useMemo(
-    () => onlineDevices.filter(device => device.id !== selfDevice?.id),
-    [onlineDevices, selfDevice?.id],
+    () => groupOtherDevices(onlineDevices, selfDevice?.id, remoteState?.activeDeviceId),
+    [onlineDevices, selfDevice?.id, remoteState?.activeDeviceId],
   );
+  const isOtherTabActive = isRemoteActive && isSameBrowser(remoteState?.activeDeviceId, selfDevice?.id);
   const isRemoteDeviceOnline = Boolean(
     remoteState && onlineDevices.some(device => device.id === remoteState.activeDeviceId),
   );
@@ -508,7 +519,9 @@ export default function Home() {
   );
   const displayVolume = isRemoteActive ? (remoteState?.volume ?? 1) : localVolume;
   const activeDeviceId = isRemoteActive && remoteState ? remoteState.activeDeviceId : (selfDevice?.id ?? '');
-  const activeDeviceName = isRemoteActive && remoteState ? remoteState.activeDeviceName : (selfDevice?.name ?? 'This device');
+  const activeDeviceName = isRemoteActive && remoteState
+    ? (isOtherTabActive ? 'another tab' : remoteState.activeDeviceName)
+    : (selfDevice?.name ?? 'This device');
   const activeDeviceKind = isRemoteActive && remoteState ? remoteState.activeDeviceKind : (selfDevice?.kind ?? 'desktop');
 
   const songsRef = useRef(songs);
@@ -566,43 +579,16 @@ export default function Home() {
   const publishLocalState = (overrides: Partial<RemotePlaybackState> = {}, persistNow = true) => {
     if (remoteStateRef.current) return;
     const state = buildLocalState(overrides);
-    if (!state) return;
-    if (connectChannelRef.current) {
-      void connectChannelRef.current.send({
-        type: 'broadcast',
-        event: 'state_sync',
-        payload: state,
-      });
-    }
-    const uid = userIdRef.current;
-    if (uid && (persistNow || Date.now() - lastPersistRef.current >= 15_000)) {
-      lastPersistRef.current = Date.now();
-      void savePlaybackSession(uid, state);
-    }
+    if (state) connect.publish(state, persistNow);
   };
 
-  const broadcastClaim = (state: RemotePlaybackState) => {
-    if (connectChannelRef.current) {
-      void connectChannelRef.current.send({
-        type: 'broadcast',
-        event: 'claim_playback',
-        payload: { activeDeviceId: state.activeDeviceId, state },
-      });
-    }
-    const uid = userIdRef.current;
-    if (uid) {
-      lastPersistRef.current = Date.now();
-      void savePlaybackSession(uid, state);
-    }
-  };
+  const broadcastClaim = (state: RemotePlaybackState) => connect.claim(state);
 
   const sendCommand = (targetDeviceId: string, command: ConnectCommand) => {
-    if (!connectChannelRef.current || !targetDeviceId) return;
-    void connectChannelRef.current.send({
-      type: 'broadcast',
-      event: 'command',
-      payload: { targetDeviceId, command },
-    });
+    if (connect.live === false && command.type !== 'pause') {
+      setNotice('Live sync is unavailable, so the other device may not respond. Switch playback here instead.');
+    }
+    connect.sendCommand(targetDeviceId, command);
   };
 
   const pauseLocalForRemote = () => {
@@ -671,7 +657,7 @@ export default function Home() {
     sendCommand(remote.activeDeviceId, { type: 'pause' });
 
     const now = Date.now();
-    localClaimedAtRef.current = now;
+    connect.claimedAtRef.current = now;
     remoteStateRef.current = null;
     setRemoteState(null);
     setQueue(restoredQueue);
@@ -765,129 +751,12 @@ export default function Home() {
     const updated: ConnectedDevice = { ...dev, name };
     setSelfDevice(updated);
     selfDeviceRef.current = updated;
-    if (connectChannelRef.current) {
-      void connectChannelRef.current.track(updated);
-    }
+    connect.track(updated);
     if (!remoteStateRef.current && currentSongRef.current) {
       publishLocalState({ activeDeviceName: name }, true);
     }
   };
 
-  useEffect(() => {
-    if (!userId || !selfDevice?.id) {
-      if (connectChannelRef.current) {
-        supabase.removeChannel(connectChannelRef.current);
-        connectChannelRef.current = null;
-      }
-      return;
-    }
-
-    let active = true;
-    const channel = supabase.channel(`apollo_connect_${userId}`, {
-      config: {
-        broadcast: { self: false },
-        presence: { key: selfDevice.id },
-      },
-    });
-
-    const syncPresenceList = () => {
-      if (!active) return;
-      const presenceState = channel.presenceState<ConnectedDevice>();
-      const seen = new Map<string, ConnectedDevice>();
-      for (const [key, entries] of Object.entries(presenceState)) {
-        const entry = Array.isArray(entries) ? entries[0] : null;
-        if (!entry) continue;
-        const id = entry.id || key;
-        seen.set(id, {
-          id,
-          name: entry.name || 'Web Player',
-          kind: entry.kind === 'phone' || entry.kind === 'tablet' || entry.kind === 'desktop' ? entry.kind : 'desktop',
-          onlineAt: Number(entry.onlineAt) || Date.now(),
-        });
-      }
-      setOnlineDevices([...seen.values()].sort((a, b) => a.onlineAt - b.onlineAt));
-    };
-
-    channel.on('presence', { event: 'sync' }, syncPresenceList);
-    channel.on('presence', { event: 'join' }, syncPresenceList);
-    channel.on('presence', { event: 'leave' }, syncPresenceList);
-
-    channel.on('broadcast', { event: 'request_state' }, () => {
-      if (!active || remoteStateRef.current || !currentSongRef.current) return;
-      const state = buildLocalState();
-      if (state) {
-        void channel.send({ type: 'broadcast', event: 'state_sync', payload: state });
-      }
-    });
-
-    channel.on('broadcast', { event: 'state_sync' }, ({ payload }) => {
-      if (!active || !payload || !selfDeviceRef.current) return;
-      const incoming = payload as RemotePlaybackState;
-      if (!incoming.activeDeviceId || incoming.activeDeviceId === selfDeviceRef.current.id) return;
-      if ((incoming.updatedAt || 0) < localClaimedAtRef.current) return;
-      pauseLocalForRemote();
-      remoteStateRef.current = incoming;
-      setRemoteState(incoming);
-    });
-
-    channel.on('broadcast', { event: 'claim_playback' }, ({ payload }) => {
-      if (!active || !payload || !selfDeviceRef.current) return;
-      if (payload.activeDeviceId === selfDeviceRef.current.id) return;
-      pauseLocalForRemote();
-      if (payload.state) {
-        const nextRemote = payload.state as RemotePlaybackState;
-        remoteStateRef.current = nextRemote;
-        setRemoteState(nextRemote);
-      }
-    });
-
-    channel.on('broadcast', { event: 'command' }, ({ payload }) => {
-      if (!active || !payload || !selfDeviceRef.current) return;
-      if (payload.targetDeviceId !== selfDeviceRef.current.id) return;
-      if (payload.command) commandHandlerRef.current(payload.command as ConnectCommand);
-    });
-
-    channel.subscribe((status) => {
-      if (!active || status !== 'SUBSCRIBED') return;
-      const currentDev = selfDeviceRef.current;
-      if (currentDev) void channel.track(currentDev);
-      void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfDevice.id } });
-    });
-
-    connectChannelRef.current = channel;
-
-    const hydrateFromDb = async () => {
-      const session = await loadPlaybackSession(userId);
-      if (!active || !session || !selfDeviceRef.current) return;
-      if (session.activeDeviceId === selfDeviceRef.current.id) return;
-      if (session.updatedAt <= localClaimedAtRef.current) return;
-      if (!isPlayingRef.current) {
-        remoteStateRef.current = session;
-        setRemoteState(session);
-      }
-    };
-    void hydrateFromDb();
-
-    const onVisibility = () => {
-      if (document.visibilityState !== 'visible' || !active) return;
-      void loadPlaybackSession(userId).then(session => {
-        if (!active || !session || !selfDeviceRef.current) return;
-        if (session.activeDeviceId !== selfDeviceRef.current.id && session.updatedAt > localClaimedAtRef.current) {
-          pauseLocalForRemote();
-          remoteStateRef.current = session;
-          setRemoteState(session);
-        }
-      });
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    return () => {
-      active = false;
-      document.removeEventListener('visibilitychange', onVisibility);
-      supabase.removeChannel(channel);
-      if (connectChannelRef.current === channel) connectChannelRef.current = null;
-    };
-  }, [userId, selfDevice?.id]);
 
   // Persist local playback position periodically while playing so locked phones
   // remain visible to laptops opening Apollo later.
@@ -1119,7 +988,7 @@ export default function Home() {
         return;
       }
       // Active device is locked/offline — claim playback smoothly on this device.
-      localClaimedAtRef.current = Date.now();
+      connect.claimedAtRef.current = Date.now();
       remoteStateRef.current = null;
       setRemoteState(null);
     }
@@ -1140,7 +1009,7 @@ export default function Home() {
     );
 
     const claimNow = Date.now();
-    localClaimedAtRef.current = claimNow;
+    connect.claimedAtRef.current = claimNow;
     if (audioRef.current) {
       pendingSeekRef.current = null;
       audioRef.current.src = song.url;
@@ -1566,7 +1435,7 @@ export default function Home() {
           .filter((item): item is Song => Boolean(item));
         const track = command.songId ? songsByIdRef.current.get(command.songId) ?? null : null;
         const now = Date.now();
-        localClaimedAtRef.current = now;
+        connect.claimedAtRef.current = now;
         remoteStateRef.current = null;
         setRemoteState(null);
         setQueue(restoredQueue);
@@ -1737,10 +1606,10 @@ export default function Home() {
     ensurePlaybackAudioSession();
     setIsPlaying(true);
     isPlayingRef.current = true;
-    localClaimedAtRef.current = Date.now();
+    connect.claimedAtRef.current = Date.now();
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
     syncMediaPositionState();
-    const state = buildLocalState({ isPlaying: true, updatedAt: localClaimedAtRef.current });
+    const state = buildLocalState({ isPlaying: true, updatedAt: connect.claimedAtRef.current });
     if (state) broadcastClaim(state);
   };
 
@@ -1922,16 +1791,19 @@ export default function Home() {
                 title={isRemoteActive ? `Playing on ${activeDeviceName}` : 'Devices'}
                 className={ui.devices}
                 data-remote={isRemoteActive}
+                data-alone={!isRemoteActive && otherDevices.length === 0}
                 onClick={() => setIsDevicesOpen(true)}
               >
                 <MonitorSpeaker size={21} />
                 {(isRemoteActive || otherDevices.length > 0) && <i className={ui.devicesDot} aria-hidden="true" />}
               </button>
             )}
-            <button aria-label="View queue" title="Queue" className={ui.queue} onClick={() => setIsQueueOpen(true)}>
-              <ListMusic size={22}/>{displayQueue.length > 0 && <span>{displayQueue.length}</span>}
-            </button>
-            <button className={ui.profile} aria-label={user ? "Account settings" : "Account"} title={user ? "Settings" : "Account"} onClick={showAccount}>
+            {(displaySong || displayQueue.length > 0) && (
+              <button aria-label="View queue" title="Queue" className={ui.queue} onClick={() => setIsQueueOpen(true)}>
+                <ListMusic size={22}/>{displayQueue.length > 0 && <span>{displayQueue.length}</span>}
+              </button>
+            )}
+            <button className={ui.profile} data-signed-in={!!user} aria-label={user ? "Account settings" : "Account"} title={user ? "Settings" : "Account"} onClick={showAccount}>
               {user ? (user.user_metadata?.username?.[0] || user.email?.[0] || 'A').toUpperCase() : <UserIcon size={20}/>}
             </button>
           </div>
@@ -2015,7 +1887,7 @@ export default function Home() {
                   user ? 'Find your first track' : 'Your music, in one place'}</h3>
                 <p>{libraryError || (filtering ? 'Try another filter or search by title.' : activeTab === 'favorites' ?
                   'Tap the heart beside a track to save it here.' : user ?
-                  'Search YouTube by title or artist, or add an audio file.' :
+                  'Search for a song by title or artist, or add an audio file.' :
                   'Sign in to save tracks and access your collection across devices.')}</p>
                 <button className="btn-cyber-outline" onClick={() => {
                   if (libraryError) fetchSongs();
@@ -2233,6 +2105,7 @@ export default function Home() {
               <RemoteDeviceBanner
                 deviceName={activeDeviceName}
                 deviceKind={activeDeviceKind}
+                isOtherTab={isOtherTabActive}
                 isPlaying={displayPlaying}
                 onSwitchHere={switchToThisDevice}
                 onOpenDevices={() => setIsDevicesOpen(true)}
@@ -2394,7 +2267,6 @@ export default function Home() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', textAlign: 'center', padding: '1rem 0' }}>
                 <div className={styles.userAvatarWrap} style={{ width: '64px', height: '64px', margin: '0 auto', fontSize: '1.6rem' }}>
                   {user.user_metadata?.username?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "I"}
-                  <div className={styles.userAvatarBadge} style={{ width: '16px', height: '16px' }}></div>
                 </div>
 
                 <div>
@@ -2405,7 +2277,7 @@ export default function Home() {
                 </div>
                 {appearance.settings}
                 <button className="btn-cyber-outline" onClick={() => { setIsAuthModalOpen(false); setIsDevicesOpen(true); }}>
-                  <MonitorSpeaker size={16}/> Connected devices · {onlineDevices.length || 1}
+                  <MonitorSpeaker size={16}/> Connected devices · {otherDevices.length + 1}
                 </button>
                 <button 
                   className="btn-cyber-outline" 
@@ -2584,6 +2456,8 @@ export default function Home() {
           activeDeviceName={activeDeviceName}
           activeDeviceKind={activeDeviceKind}
           isRemoteActive={isRemoteActive}
+          isOtherTabActive={isOtherTabActive}
+          isLiveSyncDown={connect.live === false}
           isRemoteOnline={isRemoteDeviceOnline}
           isPlaying={displayPlaying}
           songTitle={displaySong?.title}

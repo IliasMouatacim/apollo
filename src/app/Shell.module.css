@@ -32,6 +32,12 @@
 .devicesDot { position: absolute; right: 7px; top: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--header-action); box-shadow: 0 0 0 2px var(--header); }
 .bar .devices[data-remote='true'] { color: var(--header-action); }
 .bar .profile { background: var(--header-action); color: var(--header); font-weight: 700; font-size: 17px; }
+/* Signed out, the hero's Sign in button is the main action, so the profile button steps back. */
+.bar .profile[data-signed-in='false'] { background: transparent; color: var(--header-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--header-ink) 28%, transparent); }
+.bar .profile[data-signed-in='false']:hover { background-color: var(--tint); }
+/* With no other device online there is nothing to switch to: quieter on desktop, hidden on phones (Settings still opens Devices). */
+.bar .devices[data-alone='true'] { opacity: .6; }
+.bar .devices[data-alone='true']:hover { opacity: 1; }
 .bar .add { display: flex; gap: 6px; font-size: 14px; font-weight: 600; padding: 0 17px; background: var(--tint); border: 1px solid var(--tint); border-radius: var(--control-radius); }
 .bar .queue:hover, .bar .devices:hover, .bar .add:hover { background-color: var(--tint); color: var(--header-ink); }
 .scroll { overflow: auto; overscroll-behavior-y: contain; flex: 1; min-height: 0; padding-bottom: 50px; }
@@ -106,6 +112,7 @@
   .bar .logo { margin-right: auto; }
   .logo img { width: clamp(110px,32vw,134px); }
   .bar .profile { min-width: 38px; height: 38px; }
+  .bar .devices[data-alone='true'] { display: none; }
   .header[data-search=true] .find { display: flex; order: 4; width: 100%; margin: 0 0 5px; height: 47px; }
   .find input { font-size: 16px; }
   .page { padding-top: 3px; }

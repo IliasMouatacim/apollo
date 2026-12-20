@@ -483,7 +483,7 @@
 .libraryEmpty { display: flex; flex-direction: column; align-items: center; padding: 30px 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--art-radius); background: var(--soft); }
 .emptyRecord { width: 56px; height: 56px; border-radius: 50%; background: repeating-radial-gradient(circle,var(--bg-elevated) 0 1px,var(--bg-surface) 2px 4px); border: 1px solid var(--line); display: grid; place-items: center; color: var(--accent); margin-bottom: 14px; }
 .libraryEmpty h3 { font-size: 18px !important; font-weight: 500; }
-.libraryEmpty p { font-size: 11px; line-height: 1.6; margin-bottom: 17px !important; }
+.libraryEmpty p { font-size: 11px; line-height: 1.6; margin-bottom: 17px !important; text-wrap: balance; }
 .libraryEmpty button { font-size: 10px; padding: 9px 15px; }
 .cyberPlayer { height: 91px; padding: 0 30px; background: var(--bg-surface); border-top: 1px solid var(--line); box-shadow: none; gap: 20px; }
 .playerArtWrap { width: 52px; height: 52px; }

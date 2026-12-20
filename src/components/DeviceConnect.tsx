@@ -14,12 +14,15 @@ export function DeviceIcon({ kind, size = 18 }: { kind: DeviceKind; size?: numbe
 export function RemoteDeviceBanner({
   deviceName,
   deviceKind,
+  isOtherTab = false,
   isPlaying,
   onSwitchHere,
   onOpenDevices,
 }: {
   deviceName: string;
   deviceKind: DeviceKind;
+  /** The music is playing in another Apollo tab of this same browser. */
+  isOtherTab?: boolean;
   isPlaying: boolean;
   onSwitchHere: () => void;
   onOpenDevices: () => void;
@@ -28,11 +31,15 @@ export function RemoteDeviceBanner({
     <div className={styles.banner} role="status" aria-live="polite">
       <div className={styles.bannerText}>
         <DeviceIcon kind={deviceKind} size={14} />
-        <span>{isPlaying ? 'Playing on ' : 'Paused on '}{deviceName}</span>
+        <span>
+          {isOtherTab
+            ? (isPlaying ? 'Playing in another tab' : 'Paused in another tab')
+            : `${isPlaying ? 'Playing on' : 'Paused on'} ${deviceName}`}
+        </span>
       </div>
       <div className={styles.bannerActions}>
         <button type="button" className={`${styles.bannerBtn} ${styles.bannerBtnSolid}`} onClick={onSwitchHere}>
-          Switch to this device
+          {isOtherTab ? 'Play in this tab' : 'Switch to this device'}
         </button>
         <button type="button" className={styles.bannerBtn} onClick={onOpenDevices}>
           Devices
@@ -49,6 +56,8 @@ export function DeviceConnectDrawer({
   activeDeviceName,
   activeDeviceKind,
   isRemoteActive,
+  isOtherTabActive = false,
+  isLiveSyncDown = false,
   isRemoteOnline,
   isPlaying,
   songTitle,
@@ -63,6 +72,10 @@ export function DeviceConnectDrawer({
   activeDeviceName: string;
   activeDeviceKind: DeviceKind;
   isRemoteActive: boolean;
+  /** Another Apollo tab of this same browser is the active player. */
+  isOtherTabActive?: boolean;
+  /** The live channel could not connect: other devices only see changes through the database. */
+  isLiveSyncDown?: boolean;
   isRemoteOnline: boolean;
   isPlaying: boolean;
   songTitle?: string | null;
@@ -75,6 +88,8 @@ export function DeviceConnectDrawer({
   const [draftName, setDraftName] = useState(selfDevice.name);
 
   const isCurrentThisDevice = !isRemoteActive;
+  // Nothing else to switch to: one card for this device, without listing it again below.
+  const alone = isCurrentThisDevice && otherDevices.length === 0;
   const activeSubtitle = songTitle
     ? `${songTitle}${songArtist ? ' · ' + songArtist : ''}`
     : isRemoteActive && !isRemoteOnline
@@ -86,6 +101,38 @@ export function DeviceConnectDrawer({
     onRenameSelf(draftName);
     setEditing(false);
   }
+
+  const renameButton = (
+    <button
+      type="button"
+      className={styles.editBtn}
+      aria-label="Rename this device"
+      title="Rename this device"
+      aria-expanded={editing}
+      onClick={() => {
+        setDraftName(selfDevice.name);
+        setEditing(value => !value);
+      }}
+    >
+      <Pencil size={15} />
+    </button>
+  );
+
+  const renameForm = editing && (
+    <form className={styles.renameForm} onSubmit={handleSaveRename}>
+      <input
+        type="text"
+        className="input-cyber"
+        aria-label="Device name"
+        maxLength={36}
+        placeholder="Device name"
+        value={draftName}
+        onChange={event => setDraftName(event.target.value)}
+        autoFocus
+      />
+      <button type="submit" className="btn-neon">Save</button>
+    </form>
+  );
 
   return (
     <div className={styles.overlay} onClick={onClose}>
@@ -122,13 +169,17 @@ export function DeviceConnectDrawer({
                     : 'Active device'}
                 </span>
               </div>
-              <div className={styles.currentName}>{activeDeviceName}</div>
+              <div className={styles.currentName}>
+                {isOtherTabActive ? `${selfDevice.name} · another tab` : activeDeviceName}
+              </div>
               <div className={styles.currentSub}>
                 {activeSubtitle}
                 {isRemoteActive && !isRemoteOnline && songTitle ? ' · Background' : ''}
               </div>
             </div>
+            {alone && renameButton}
           </div>
+          {alone && renameForm}
 
           {!isCurrentThisDevice && (
             <button
@@ -140,15 +191,15 @@ export function DeviceConnectDrawer({
               }}
             >
               <DeviceIcon kind={selfDevice.kind} size={17} />
-              <span>Switch to {selfDevice.name}</span>
+              <span>{isOtherTabActive ? 'Play in this tab' : `Switch to ${selfDevice.name}`}</span>
             </button>
           )}
         </div>
 
-        <div>
+        {!alone && <div>
           <div className={styles.sectionLabel}>Select a device</div>
           <div className={styles.deviceList}>
-            <div className={styles.deviceRow} data-active={activeDeviceId === selfDevice.id}>
+            <div className={styles.deviceRow} data-active={activeDeviceId === selfDevice.id || isOtherTabActive}>
               <button
                 type="button"
                 className={styles.deviceButton}
@@ -162,39 +213,20 @@ export function DeviceConnectDrawer({
                 </span>
                 <span className={styles.deviceMeta}>
                   <strong>{selfDevice.name}</strong>
-                  <small>{isCurrentThisDevice ? 'This device · Active' : 'This device · Switch here'}</small>
+                  <small>
+                    {isCurrentThisDevice
+                      ? 'This device · Active'
+                      : isOtherTabActive
+                      ? 'This device · Playing in another tab'
+                      : 'This device · Switch here'}
+                  </small>
                 </span>
                 {isCurrentThisDevice && <Check size={17} style={{ color: 'var(--accent)' }} />}
               </button>
-              <button
-                type="button"
-                className={styles.editBtn}
-                aria-label="Rename this device"
-                title="Rename this device"
-                onClick={() => {
-                  setDraftName(selfDevice.name);
-                  setEditing(value => !value);
-                }}
-              >
-                <Pencil size={15} />
-              </button>
+              {renameButton}
             </div>
 
-            {editing && (
-              <form className={styles.renameForm} onSubmit={handleSaveRename}>
-                <input
-                  type="text"
-                  className="input-cyber"
-                  aria-label="Device name"
-                  maxLength={36}
-                  placeholder="Device name"
-                  value={draftName}
-                  onChange={event => setDraftName(event.target.value)}
-                  autoFocus
-                />
-                <button type="submit" className="btn-neon">Save</button>
-              </form>
-            )}
+            {renameForm}
 
             {otherDevices.map(device => {
               const isActive = isRemoteActive && activeDeviceId === device.id;
@@ -222,12 +254,20 @@ export function DeviceConnectDrawer({
             })}
           </div>
 
-          {otherDevices.length === 0 && !isRemoteActive && (
-            <div className={styles.emptyHint}>
-              Open Apollo on your phone or another device signed into the same account to see what&apos;s playing and switch playback between devices.
-            </div>
-          )}
-        </div>
+        </div>}
+
+        {isLiveSyncDown && (
+          <div className={styles.emptyHint} role="status">
+            Live sync isn&apos;t connected. Switching playback still works but can take a few seconds,
+            and you can&apos;t control another device from here until it reconnects.
+          </div>
+        )}
+
+        {alone && !isLiveSyncDown && (
+          <div className={styles.emptyHint}>
+            Open Apollo on your phone or another device signed into the same account to see what&apos;s playing and switch playback between devices.
+          </div>
+        )}
       </div>
     </div>
   );
