@@ -57,6 +57,7 @@ export function DeviceConnectDrawer({
   activeDeviceKind,
   isRemoteActive,
   isOtherTabActive = false,
+  isLiveSyncDown = false,
   isRemoteOnline,
   isPlaying,
   songTitle,
@@ -73,6 +74,8 @@ export function DeviceConnectDrawer({
   isRemoteActive: boolean;
   /** Another Apollo tab of this same browser is the active player. */
   isOtherTabActive?: boolean;
+  /** The live channel could not connect: other devices only see changes through the database. */
+  isLiveSyncDown?: boolean;
   isRemoteOnline: boolean;
   isPlaying: boolean;
   songTitle?: string | null;
@@ -253,7 +256,14 @@ export function DeviceConnectDrawer({
 
         </div>}
 
-        {alone && (
+        {isLiveSyncDown && (
+          <div className={styles.emptyHint} role="status">
+            Live sync isn&apos;t connected. Switching playback still works but can take a few seconds,
+            and you can&apos;t control another device from here until it reconnects.
+          </div>
+        )}
+
+        {alone && !isLiveSyncDown && (
           <div className={styles.emptyHint}>
             Open Apollo on your phone or another device signed into the same account to see what&apos;s playing and switch playback between devices.
           </div>

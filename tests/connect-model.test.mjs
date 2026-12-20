@@ -11,6 +11,7 @@ import {
   detectDeviceInfo,
   groupOtherDevices,
   interpolatePosition,
+  isNewerClaimElsewhere,
   isSameBrowser,
   normalizeRepeatMode,
   renewTabId,
@@ -194,4 +195,25 @@ test('nothing queued goes out after another device takes over', () => {
   clock.advance(5000);
   assert.deepEqual(sent, [0.1]);
   assert.deepEqual(saved, []);
+});
+
+test('a takeover saved by another device after this tab claimed wins', () => {
+  assert.ok(isNewerClaimElsewhere({ activeDeviceId: 'phone:1', updatedAt: 2000 }, 'pc:1', 1000));
+  assert.ok(!isNewerClaimElsewhere({ activeDeviceId: 'phone:1', updatedAt: 500 }, 'pc:1', 1000));
+  assert.ok(!isNewerClaimElsewhere({ activeDeviceId: 'pc:1', updatedAt: 2000 }, 'pc:1', 1000));
+  assert.ok(!isNewerClaimElsewhere(null, 'pc:1', 1000));
+});
+
+test('only claims are marked as writes that must not be skipped', () => {
+  const clock = fakeClock();
+  const writes = [];
+  const pub = new PlaybackPublisher(
+    { broadcast: () => {}, persist: (s, isClaim) => writes.push([s.volume, isClaim]), canPublish: () => true },
+    { broadcastMs: 200, persistMs: 1000, idlePersistMs: 15_000 },
+    clock.timers,
+  );
+  pub.publish(state(0.1), true);
+  clock.advance(1000);
+  pub.persistNow(state(0.2));
+  assert.deepEqual(writes, [[0.1, false], [0.2, true]]);
 });

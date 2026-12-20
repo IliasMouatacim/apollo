@@ -222,7 +222,8 @@ type Timers = {
 
 type PublisherSink = {
   broadcast: (state: RemotePlaybackState) => void;
-  persist: (state: RemotePlaybackState) => void;
+  /** isClaim: this tab is taking over, so the write must not be skipped. */
+  persist: (state: RemotePlaybackState, isClaim: boolean) => void;
   /** False while another device is playing. */
   canPublish: () => boolean;
 };
@@ -277,7 +278,7 @@ export class PlaybackPublisher {
   persistNow(state: RemotePlaybackState) {
     this.cancel();
     this.lastPersistAt = this.timers.now();
-    this.sink.persist(state);
+    this.sink.persist(state, true);
   }
 
   cancel() {
@@ -316,6 +317,18 @@ export class PlaybackPublisher {
     this.pendingPersist = null;
     if (!next || !this.sink.canPublish()) return;
     this.lastPersistAt = this.timers.now();
-    this.sink.persist(next);
+    this.sink.persist(next, false);
   }
+}
+
+/**
+ * Whether a saved session means another device took over after this tab last
+ * claimed playback, in which case this tab must stop rather than overwrite it.
+ */
+export function isNewerClaimElsewhere(
+  saved: Pick<RemotePlaybackState, 'activeDeviceId' | 'updatedAt'> | null,
+  selfId: string | undefined,
+  claimedAt: number,
+): boolean {
+  return Boolean(saved && selfId && saved.activeDeviceId !== selfId && saved.updatedAt > claimedAt);
 }

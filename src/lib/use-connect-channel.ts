@@ -5,6 +5,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import {
   PlaybackPublisher,
+  isNewerClaimElsewhere,
   isSameBrowser,
   loadPlaybackSession,
   normalizeDeviceKind,
@@ -37,6 +38,8 @@ export function useConnectChannel(
   callbacks: ConnectCallbacks,
 ) {
   const [onlineDevices, setOnlineDevices] = useState<ConnectedDevice[]>([]);
+  /** Whether the live channel is connected. Null while connecting. */
+  const [live, setLive] = useState<boolean | null>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
   const callbacksRef = useRef(callbacks);
   const selfRef = useRef(selfDevice);
@@ -56,8 +59,23 @@ export function useConnectChannel(
       broadcast: state => {
         void channelRef.current?.send({ type: 'broadcast', event: 'state_sync', payload: state });
       },
-      persist: state => {
-        if (userIdRef.current) void savePlaybackSession(userIdRef.current, state);
+      persist: (state, isClaim) => {
+        const uid = userIdRef.current;
+        if (!uid) return;
+        if (isClaim) {
+          void savePlaybackSession(uid, state);
+          return;
+        }
+        // Routine saves check first: if another device took over and its live
+        // message never arrived, stop here instead of overwriting its claim.
+        void loadPlaybackSession(uid).then(saved => {
+          if (isNewerClaimElsewhere(saved, selfRef.current?.id, claimedAtRef.current) && saved) {
+            publisherRef.current?.cancel();
+            callbacksRef.current.onRemote(saved);
+          } else if (!callbacksRef.current.isRemoteActive()) {
+            void savePlaybackSession(uid, state);
+          }
+        });
       },
       canPublish: () => !callbacksRef.current.isRemoteActive(),
     });
@@ -68,6 +86,7 @@ export function useConnectChannel(
   useEffect(() => {
     if (!userId || !selfId) {
       setOnlineDevices([]);
+      setLive(null);
       return;
     }
 
@@ -137,12 +156,30 @@ export function useConnectChannel(
       if (payload.command) callbacksRef.current.onCommand(payload.command as ConnectCommand);
     });
 
-    channel.subscribe(status => {
-      if (!active || status !== 'SUBSCRIBED') return;
-      if (selfRef.current) void channel.track(selfRef.current);
-      void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfId } });
+    channel.subscribe((status, err) => {
+      if (!active) return;
+      if (status === 'SUBSCRIBED') {
+        setLive(true);
+        if (selfRef.current) void channel.track(selfRef.current);
+        void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfId } });
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        // Usually the realtime.messages policies are missing (see the
+        // private_connect_channel migration). Switching still works through
+        // the database below, more slowly; remote control does not.
+        setLive(false);
+        console.warn('Apollo Connect live sync unavailable:', err?.message || status);
+      }
     });
     channelRef.current = channel;
+
+    // Without live sync, read the saved session every few seconds so a
+    // takeover from another device still pauses this one.
+    const poll = setInterval(() => {
+      if (!active || channel.state === 'joined') return;
+      void loadPlaybackSession(userId).then(session => {
+        if (active && session && worthShowing(session)) takeOver(session);
+      });
+    }, 5000);
 
     void loadPlaybackSession(userId).then(session => {
       if (!active || !session || !worthShowing(session)) return;
@@ -159,6 +196,7 @@ export function useConnectChannel(
 
     return () => {
       active = false;
+      clearInterval(poll);
       publisher.cancel();
       document.removeEventListener('visibilitychange', onVisibility);
       supabase.removeChannel(channel);
@@ -168,6 +206,7 @@ export function useConnectChannel(
 
   return {
     onlineDevices,
+    live,
     claimedAtRef,
     /** Shares this tab's state, rate-limited. persist asks for a database write within a second. */
     publish: (state: RemotePlaybackState, persist: boolean) => publisher.publish(state, persist),

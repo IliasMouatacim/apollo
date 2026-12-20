@@ -584,7 +584,12 @@ export default function Home() {
 
   const broadcastClaim = (state: RemotePlaybackState) => connect.claim(state);
 
-  const sendCommand = (targetDeviceId: string, command: ConnectCommand) => connect.sendCommand(targetDeviceId, command);
+  const sendCommand = (targetDeviceId: string, command: ConnectCommand) => {
+    if (connect.live === false && command.type !== 'pause') {
+      setNotice('Live sync is unavailable, so the other device may not respond. Switch playback here instead.');
+    }
+    connect.sendCommand(targetDeviceId, command);
+  };
 
   const pauseLocalForRemote = () => {
     if (audioRef.current && !audioRef.current.paused) {
@@ -2452,6 +2457,7 @@ export default function Home() {
           activeDeviceKind={activeDeviceKind}
           isRemoteActive={isRemoteActive}
           isOtherTabActive={isOtherTabActive}
+          isLiveSyncDown={connect.live === false}
           isRemoteOnline={isRemoteDeviceOnline}
           isPlaying={displayPlaying}
           songTitle={displaySong?.title}
