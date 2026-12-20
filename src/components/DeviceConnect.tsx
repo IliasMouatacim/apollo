@@ -14,12 +14,15 @@ export function DeviceIcon({ kind, size = 18 }: { kind: DeviceKind; size?: numbe
 export function RemoteDeviceBanner({
   deviceName,
   deviceKind,
+  isOtherTab = false,
   isPlaying,
   onSwitchHere,
   onOpenDevices,
 }: {
   deviceName: string;
   deviceKind: DeviceKind;
+  /** The music is playing in another Apollo tab of this same browser. */
+  isOtherTab?: boolean;
   isPlaying: boolean;
   onSwitchHere: () => void;
   onOpenDevices: () => void;
@@ -28,11 +31,15 @@ export function RemoteDeviceBanner({
     <div className={styles.banner} role="status" aria-live="polite">
       <div className={styles.bannerText}>
         <DeviceIcon kind={deviceKind} size={14} />
-        <span>{isPlaying ? 'Playing on ' : 'Paused on '}{deviceName}</span>
+        <span>
+          {isOtherTab
+            ? (isPlaying ? 'Playing in another tab' : 'Paused in another tab')
+            : `${isPlaying ? 'Playing on' : 'Paused on'} ${deviceName}`}
+        </span>
       </div>
       <div className={styles.bannerActions}>
         <button type="button" className={`${styles.bannerBtn} ${styles.bannerBtnSolid}`} onClick={onSwitchHere}>
-          Switch to this device
+          {isOtherTab ? 'Play in this tab' : 'Switch to this device'}
         </button>
         <button type="button" className={styles.bannerBtn} onClick={onOpenDevices}>
           Devices
@@ -49,6 +56,7 @@ export function DeviceConnectDrawer({
   activeDeviceName,
   activeDeviceKind,
   isRemoteActive,
+  isOtherTabActive = false,
   isRemoteOnline,
   isPlaying,
   songTitle,
@@ -63,6 +71,8 @@ export function DeviceConnectDrawer({
   activeDeviceName: string;
   activeDeviceKind: DeviceKind;
   isRemoteActive: boolean;
+  /** Another Apollo tab of this same browser is the active player. */
+  isOtherTabActive?: boolean;
   isRemoteOnline: boolean;
   isPlaying: boolean;
   songTitle?: string | null;
@@ -122,7 +132,9 @@ export function DeviceConnectDrawer({
                     : 'Active device'}
                 </span>
               </div>
-              <div className={styles.currentName}>{activeDeviceName}</div>
+              <div className={styles.currentName}>
+                {isOtherTabActive ? `${selfDevice.name} · another tab` : activeDeviceName}
+              </div>
               <div className={styles.currentSub}>
                 {activeSubtitle}
                 {isRemoteActive && !isRemoteOnline && songTitle ? ' · Background' : ''}
@@ -140,7 +152,7 @@ export function DeviceConnectDrawer({
               }}
             >
               <DeviceIcon kind={selfDevice.kind} size={17} />
-              <span>Switch to {selfDevice.name}</span>
+              <span>{isOtherTabActive ? 'Play in this tab' : `Switch to ${selfDevice.name}`}</span>
             </button>
           )}
         </div>
@@ -148,7 +160,7 @@ export function DeviceConnectDrawer({
         <div>
           <div className={styles.sectionLabel}>Select a device</div>
           <div className={styles.deviceList}>
-            <div className={styles.deviceRow} data-active={activeDeviceId === selfDevice.id}>
+            <div className={styles.deviceRow} data-active={activeDeviceId === selfDevice.id || isOtherTabActive}>
               <button
                 type="button"
                 className={styles.deviceButton}
@@ -162,7 +174,13 @@ export function DeviceConnectDrawer({
                 </span>
                 <span className={styles.deviceMeta}>
                   <strong>{selfDevice.name}</strong>
-                  <small>{isCurrentThisDevice ? 'This device · Active' : 'This device · Switch here'}</small>
+                  <small>
+                    {isCurrentThisDevice
+                      ? 'This device · Active'
+                      : isOtherTabActive
+                      ? 'This device · Playing in another tab'
+                      : 'This device · Switch here'}
+                  </small>
                 </span>
                 {isCurrentThisDevice && <Check size={17} style={{ color: 'var(--accent)' }} />}
               </button>

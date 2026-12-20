@@ -1,0 +1,192 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase } from './supabase';
+import {
+  PlaybackPublisher,
+  isSameBrowser,
+  loadPlaybackSession,
+  normalizeDeviceKind,
+  savePlaybackSession,
+  type ConnectCommand,
+  type ConnectedDevice,
+  type RemotePlaybackState,
+} from './device-connect';
+
+export type ConnectCallbacks = {
+  /** This tab's playback, or null when it has nothing to report. Answers other devices joining. */
+  localState: () => RemotePlaybackState | null;
+  isPlayingLocally: () => boolean;
+  /** True while another device or tab is playing; queued updates from this tab are then dropped. */
+  isRemoteActive: () => boolean;
+  /** Another device or tab took over: pause here and show its state. */
+  onRemote: (state: RemotePlaybackState) => void;
+  onCommand: (command: ConnectCommand) => void;
+};
+
+/**
+ * Apollo Connect transport: one private Realtime channel per account with
+ * Presence for online tabs, Broadcast for state and commands, and the
+ * playback_sessions row for devices that open Apollo later. Payloads carry
+ * only song IDs and transport state, never signed media URLs.
+ */
+export function useConnectChannel(
+  userId: string | null,
+  selfDevice: ConnectedDevice | null,
+  callbacks: ConnectCallbacks,
+) {
+  const [onlineDevices, setOnlineDevices] = useState<ConnectedDevice[]>([]);
+  const channelRef = useRef<RealtimeChannel | null>(null);
+  const callbacksRef = useRef(callbacks);
+  const selfRef = useRef(selfDevice);
+  const userIdRef = useRef(userId);
+  /** When this tab last took over playback. Older state from elsewhere is ignored. */
+  const claimedAtRef = useRef(0);
+
+  useEffect(() => {
+    callbacksRef.current = callbacks;
+    selfRef.current = selfDevice;
+    userIdRef.current = userId;
+  });
+
+  const publisherRef = useRef<PlaybackPublisher | null>(null);
+  if (!publisherRef.current) {
+    publisherRef.current = new PlaybackPublisher({
+      broadcast: state => {
+        void channelRef.current?.send({ type: 'broadcast', event: 'state_sync', payload: state });
+      },
+      persist: state => {
+        if (userIdRef.current) void savePlaybackSession(userIdRef.current, state);
+      },
+      canPublish: () => !callbacksRef.current.isRemoteActive(),
+    });
+  }
+  const publisher = publisherRef.current;
+
+  const selfId = selfDevice?.id;
+  useEffect(() => {
+    if (!userId || !selfId) {
+      setOnlineDevices([]);
+      return;
+    }
+
+    let active = true;
+    const takeOver = (state: RemotePlaybackState) => {
+      publisher.cancel();
+      callbacksRef.current.onRemote(state);
+    };
+    // A paused tab in this same browser is not worth a "Paused on" banner.
+    const worthShowing = (session: RemotePlaybackState) =>
+      session.activeDeviceId !== selfId &&
+      session.updatedAt > claimedAtRef.current &&
+      (session.isPlaying || !isSameBrowser(session.activeDeviceId, selfId));
+
+    const channel = supabase.channel(`apollo_connect_${userId}`, {
+      config: {
+        // Private: Realtime checks the realtime.messages policies, so only this
+        // signed-in account can join, read presence or send commands.
+        private: true,
+        broadcast: { self: false },
+        presence: { key: selfId },
+      },
+    });
+
+    const syncPresenceList = () => {
+      if (!active) return;
+      const seen = new Map<string, ConnectedDevice>();
+      for (const [key, entries] of Object.entries(channel.presenceState<ConnectedDevice>())) {
+        const entry = Array.isArray(entries) ? entries[0] : null;
+        if (!entry) continue;
+        const id = entry.id || key;
+        seen.set(id, {
+          id,
+          name: entry.name || 'Web Player',
+          kind: normalizeDeviceKind(entry.kind),
+          onlineAt: Number(entry.onlineAt) || Date.now(),
+        });
+      }
+      setOnlineDevices([...seen.values()].sort((a, b) => a.onlineAt - b.onlineAt));
+    };
+
+    channel.on('presence', { event: 'sync' }, syncPresenceList);
+    channel.on('presence', { event: 'join' }, syncPresenceList);
+    channel.on('presence', { event: 'leave' }, syncPresenceList);
+
+    channel.on('broadcast', { event: 'request_state' }, () => {
+      if (!active) return;
+      const state = callbacksRef.current.localState();
+      if (state) void channel.send({ type: 'broadcast', event: 'state_sync', payload: state });
+    });
+
+    channel.on('broadcast', { event: 'state_sync' }, ({ payload }) => {
+      if (!active || !payload) return;
+      const incoming = payload as RemotePlaybackState;
+      if (!incoming.activeDeviceId || incoming.activeDeviceId === selfId) return;
+      if ((incoming.updatedAt || 0) < claimedAtRef.current) return;
+      takeOver(incoming);
+    });
+
+    channel.on('broadcast', { event: 'claim_playback' }, ({ payload }) => {
+      if (!active || !payload?.state || payload.activeDeviceId === selfId) return;
+      takeOver(payload.state as RemotePlaybackState);
+    });
+
+    channel.on('broadcast', { event: 'command' }, ({ payload }) => {
+      if (!active || !payload || payload.targetDeviceId !== selfId) return;
+      if (payload.command) callbacksRef.current.onCommand(payload.command as ConnectCommand);
+    });
+
+    channel.subscribe(status => {
+      if (!active || status !== 'SUBSCRIBED') return;
+      if (selfRef.current) void channel.track(selfRef.current);
+      void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfId } });
+    });
+    channelRef.current = channel;
+
+    void loadPlaybackSession(userId).then(session => {
+      if (!active || !session || !worthShowing(session)) return;
+      if (!callbacksRef.current.isPlayingLocally()) takeOver(session);
+    });
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || !active) return;
+      void loadPlaybackSession(userId).then(session => {
+        if (active && session && worthShowing(session)) takeOver(session);
+      });
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      active = false;
+      publisher.cancel();
+      document.removeEventListener('visibilitychange', onVisibility);
+      supabase.removeChannel(channel);
+      if (channelRef.current === channel) channelRef.current = null;
+    };
+  }, [userId, selfId, publisher]);
+
+  return {
+    onlineDevices,
+    claimedAtRef,
+    /** Shares this tab's state, rate-limited. persist asks for a database write within a second. */
+    publish: (state: RemotePlaybackState, persist: boolean) => publisher.publish(state, persist),
+    /** This tab takes over playback: other devices pause, and the database is updated at once. */
+    claim: (state: RemotePlaybackState) => {
+      void channelRef.current?.send({
+        type: 'broadcast',
+        event: 'claim_playback',
+        payload: { activeDeviceId: state.activeDeviceId, state },
+      });
+      publisher.persistNow(state);
+    },
+    sendCommand: (targetDeviceId: string, command: ConnectCommand) => {
+      if (!channelRef.current || !targetDeviceId) return;
+      void channelRef.current.send({ type: 'broadcast', event: 'command', payload: { targetDeviceId, command } });
+    },
+    /** Updates this tab's presence, e.g. after a rename. */
+    track: (device: ConnectedDevice) => {
+      void channelRef.current?.track(device);
+    },
+  };
+}
