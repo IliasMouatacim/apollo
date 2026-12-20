@@ -785,6 +785,9 @@ export default function Home() {
     let active = true;
     const channel = supabase.channel(`apollo_connect_${userId}`, {
       config: {
+        // Private: Realtime checks the realtime.messages policies, so only this
+        // signed-in account can join, read presence or send commands.
+        private: true,
         broadcast: { self: false },
         presence: { key: selfDevice.id },
       },
