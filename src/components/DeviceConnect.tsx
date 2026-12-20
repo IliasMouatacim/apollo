@@ -85,6 +85,8 @@ export function DeviceConnectDrawer({
   const [draftName, setDraftName] = useState(selfDevice.name);
 
   const isCurrentThisDevice = !isRemoteActive;
+  // Nothing else to switch to: one card for this device, without listing it again below.
+  const alone = isCurrentThisDevice && otherDevices.length === 0;
   const activeSubtitle = songTitle
     ? `${songTitle}${songArtist ? ' · ' + songArtist : ''}`
     : isRemoteActive && !isRemoteOnline
@@ -96,6 +98,38 @@ export function DeviceConnectDrawer({
     onRenameSelf(draftName);
     setEditing(false);
   }
+
+  const renameButton = (
+    <button
+      type="button"
+      className={styles.editBtn}
+      aria-label="Rename this device"
+      title="Rename this device"
+      aria-expanded={editing}
+      onClick={() => {
+        setDraftName(selfDevice.name);
+        setEditing(value => !value);
+      }}
+    >
+      <Pencil size={15} />
+    </button>
+  );
+
+  const renameForm = editing && (
+    <form className={styles.renameForm} onSubmit={handleSaveRename}>
+      <input
+        type="text"
+        className="input-cyber"
+        aria-label="Device name"
+        maxLength={36}
+        placeholder="Device name"
+        value={draftName}
+        onChange={event => setDraftName(event.target.value)}
+        autoFocus
+      />
+      <button type="submit" className="btn-neon">Save</button>
+    </form>
+  );
 
   return (
     <div className={styles.overlay} onClick={onClose}>
@@ -140,7 +174,9 @@ export function DeviceConnectDrawer({
                 {isRemoteActive && !isRemoteOnline && songTitle ? ' · Background' : ''}
               </div>
             </div>
+            {alone && renameButton}
           </div>
+          {alone && renameForm}
 
           {!isCurrentThisDevice && (
             <button
@@ -157,7 +193,7 @@ export function DeviceConnectDrawer({
           )}
         </div>
 
-        <div>
+        {!alone && <div>
           <div className={styles.sectionLabel}>Select a device</div>
           <div className={styles.deviceList}>
             <div className={styles.deviceRow} data-active={activeDeviceId === selfDevice.id || isOtherTabActive}>
@@ -184,35 +220,10 @@ export function DeviceConnectDrawer({
                 </span>
                 {isCurrentThisDevice && <Check size={17} style={{ color: 'var(--accent)' }} />}
               </button>
-              <button
-                type="button"
-                className={styles.editBtn}
-                aria-label="Rename this device"
-                title="Rename this device"
-                onClick={() => {
-                  setDraftName(selfDevice.name);
-                  setEditing(value => !value);
-                }}
-              >
-                <Pencil size={15} />
-              </button>
+              {renameButton}
             </div>
 
-            {editing && (
-              <form className={styles.renameForm} onSubmit={handleSaveRename}>
-                <input
-                  type="text"
-                  className="input-cyber"
-                  aria-label="Device name"
-                  maxLength={36}
-                  placeholder="Device name"
-                  value={draftName}
-                  onChange={event => setDraftName(event.target.value)}
-                  autoFocus
-                />
-                <button type="submit" className="btn-neon">Save</button>
-              </form>
-            )}
+            {renameForm}
 
             {otherDevices.map(device => {
               const isActive = isRemoteActive && activeDeviceId === device.id;
@@ -240,12 +251,13 @@ export function DeviceConnectDrawer({
             })}
           </div>
 
-          {otherDevices.length === 0 && !isRemoteActive && (
-            <div className={styles.emptyHint}>
-              Open Apollo on your phone or another device signed into the same account to see what&apos;s playing and switch playback between devices.
-            </div>
-          )}
-        </div>
+        </div>}
+
+        {alone && (
+          <div className={styles.emptyHint}>
+            Open Apollo on your phone or another device signed into the same account to see what&apos;s playing and switch playback between devices.
+          </div>
+        )}
       </div>
     </div>
   );
