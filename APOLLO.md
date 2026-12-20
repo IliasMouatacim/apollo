@@ -22,7 +22,7 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 | Library | Switch between list and grid, filter or sort your collection, and use the trash icon to delete a song. |
 | Favorites | Tap a heart beside a track or in the player to save or remove a favorite. |
 | Playlists | Choose **New playlist** in Home or Library. Give it a name, select tracks and save. Open a playlist and tap **Edit** to rename it or change the selection. |
-| Profile | Tap your initial or the person icon at the top right to sign in, register, sign out or switch Party Sync on and off. |
+| Profile | Tap your initial or the person icon at the top right to sign in, register, sign out or open **Connected devices**. |
 
 ## Getting music into Apollo
 
@@ -42,7 +42,7 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 
 - Tap a track or cover to play or pause. Tap the mini-player artwork or title to open **Now Playing**. Drag the timeline to seek. Shuffle changes the order. Repeat cycles through off, all and one track.
 - **Play all** follows the current collection and sort order. Tap the plus beside a track to add it to the queue. Open the list icon at the top to play, move, remove or clear queued tracks. The queue takes priority over normal playback.
-- **Party Sync** is an optional playback control for devices signed into the same account. Turn it on at both ends. Playback starts and pauses can carry the track and position across devices. A browser may require a tap before audio can start.
+- **Connect** lets every device signed into your account see what's playing and control it. Tap the speaker icon at the top, in the player or in Profile → **Connected devices** to see devices that have Apollo open. Choose one to move playback there, with the same track, position, queue, shuffle, repeat and volume. When music plays elsewhere, a banner shows the device. Your controls then act on that device until you tap **Switch to this device**. Each browser tab counts as its own device. Tap the pencil next to **This device** to rename it. A browser may need a tap before audio can start.
 - On desktop, when focus is outside a control, Space plays or pauses, the arrow keys seek ten seconds and Shift plus an arrow skips tracks. On supported devices, lock-screen media controls can also control playback.
 
 ## What stays where
@@ -52,6 +52,7 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 | Your Apollo account | Uploaded music, saved recordings, covers, favorites, play counts, your design and an encrypted Apify connection if enabled |
 | This browser on this device | Custom playlists, separated by account. Clearing site data may erase them. |
 | Current open session | Queue, current playback, speed, search results and an optional Yout key |
+| Your Apollo account, briefly | The last playing track, position, queue and active device for Connect. It's ignored after 30 minutes paused or 2 hours playing. |
 | Device storage | Files explicitly downloaded through the browser |
 
 In Safari on iPhone, tap **Share → Add to Home Screen**. In Chrome on Android, use **Install app** or **Add to Home screen**. Apollo needs internet access to search, stream account tracks, upload and convert music. Download files separately if you need to listen offline.
