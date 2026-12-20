@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Recording } from './song-search';
 
-export const saveLifetime = 330_000;
+export const saveLifetime = 360_000;
 export const recordingCover = (id: string) => 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg';
 const marker = (owner: string, id: string) => owner + '/imports/' + id + '.json';
 type Owner = { id: string; email?: string };
@@ -60,7 +60,7 @@ export async function startSave(db: SupabaseClient, user: Owner, track: Recordin
     try {
       // A previous save may have committed between our first check and claim.
       if (!await inLibrary(db, user.id, track.id)) {
-        const response = await convert(AbortSignal.timeout(200_000));
+        const response = await convert(AbortSignal.timeout(270_000));
         if (response.status !== 200 || !response.headers.get('content-type')?.startsWith('audio/mpeg')) {
           if (response.headers.get('content-type')?.includes('application/json')) {
             const result = await response.json();

@@ -1,6 +1,11 @@
 const limit = 30 * 1024 * 1024;
-const failure = (error: string, status = 502) =>
-  Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
+const failure = (error: string, status = 502, retryable = false) =>
+  Response.json({ error }, {
+    status,
+    headers: retryable
+      ? { 'Cache-Control': 'no-store', 'X-Apollo-Retryable': '1' }
+      : { 'Cache-Control': 'no-store' },
+  });
 
 // Only called with a canonical URL after Apollo authentication. Never send
 // the Supabase bearer token to Yout or forward provider cookies/redirects.
@@ -55,7 +60,7 @@ async function mp3Response(body: ReadableStream<Uint8Array>, title: string, unav
 }
 
 const apifyOrigin = 'https://api.apify.com';
-const actorRun = apifyOrigin + '/v2/acts/streamers~youtube-video-downloader/runs?timeout=120&maxTotalChargeUsd=0.50';
+const actorRun = apifyOrigin + '/v2/acts/streamers~youtube-video-downloader/runs?timeout=240&maxTotalChargeUsd=0.50';
 const apifyId = /^[A-Za-z0-9]{10,40}$/;
 const apifyJson = (data: object, status = 200) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -79,6 +84,7 @@ export async function apifyMp3(
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           videos: [{ url }], preferredFormat: 'mp3', preferredQuality: '144p', storeInKVStore: true,
+          transcriptionAndSubtitle: 'NONE',
         }),
       });
 
@@ -87,7 +93,7 @@ export async function apifyMp3(
       if (run.status === 401 || run.status === 403) return failure('Apify rejected the token. Check it and reconnect.', 403);
       if (run.status === 402) return failure('Your Apify allowance is exhausted. Check your usage in Apify.', 402);
       if (run.status === 429) return failure('Apify is busy. Check your runs before retrying.', 429);
-      return failure('Apify rejected the request. Check your latest run in Apify.');
+      return failure('Apify rejected the request. Check your latest run in Apify.', 502, Boolean(runId && !cancel && run.status >= 500));
     }
     const { data } = await run.json();
     if (cancel) return apifyJson({ status: 'CANCEL_REQUESTED' });
@@ -119,17 +125,18 @@ export async function apifyMp3(
     }
     file.hash = '';
     // Keep signed storage URLs intact without adding the user's token.
-    const audio = await request(file, file.search ? { headers: {} } : {}, 30000);
+    const audio = await request(file, file.search ? { headers: {} } : {}, 45000);
     if (!audio.ok || !audio.body) {
       await audio.body?.cancel();
       return failure('Apify created a file, but Apollo couldn’t retrieve it.');
     }
     return await mp3Response(audio.body, title, () => failure('Apify returned a file that isn’t a valid MP3.'));
   } catch (error) {
+    const retryablePoll = Boolean(runId && !cancel && !signal.aborted);
     if (error instanceof Error && error.name === 'TimeoutError') {
-      return failure('Apify did not respond in time. Check your latest Apify run before retrying.', 504);
+      return failure('Apify did not respond in time. Check your latest Apify run before retrying.', 504, retryablePoll);
     }
-    return failure('Apollo lost contact with Apify. Check your latest run before retrying.');
+    return failure('Apollo lost contact with Apify. Check your latest run before retrying.', 502, retryablePoll);
   }
 }
 
@@ -138,10 +145,19 @@ export async function apifyMp3(
 export async function finishApify(url: string, token: string, title: string, signal: AbortSignal,
   existingRun?: string, interval = 2500) {
   let runId = existingRun;
+  let transientFailures = 0;
   const { setTimeout: wait } = await import('node:timers/promises');
   while (!signal.aborted) {
     const response = await apifyMp3(url, token, title, signal, runId);
-    if (response.status !== 202) return response;
+    if (response.status !== 202) {
+      if (runId && response.headers.get('X-Apollo-Retryable') === '1' && transientFailures < 3) {
+        transientFailures += 1;
+        await wait(interval, undefined, { signal });
+        continue;
+      }
+      return response;
+    }
+    transientFailures = 0;
     const job = await response.json();
     runId ??= job.runId;
     if (!runId) return failure('Apify did not return a run ID. Check Apify before retrying.');

@@ -72,7 +72,7 @@ export async function POST(request: Request) {
         accessToken: async () => token,
         global: { fetch: (target, options) => fetch(target, {
           ...options, cache: 'no-store', redirect: 'error',
-          signal: AbortSignal.any([AbortSignal.timeout(25000), ...(options?.signal ? [options.signal] : [])]),
+          signal: AbortSignal.any([AbortSignal.timeout(45000), ...(options?.signal ? [options.signal] : [])]),
         }) },
       });
       const origin = request.url;

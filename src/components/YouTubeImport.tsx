@@ -30,7 +30,7 @@ export async function convert(
       if (typeof job.runId !== 'string') throw new Error('Apollo did not receive an Apify run ID.');
       runId = job.runId;
       let status = job.status;
-      const deadline = Date.now() + 142000;
+      const deadline = Date.now() + 265_000;
       do {
         onProgress?.(status === 'READY' ? 'Waiting for an Apify worker…' :
           status === 'ABORTING' || status === 'TIMING-OUT' ? 'Apify is stopping the run…' : 'Apify is preparing the MP3…');
