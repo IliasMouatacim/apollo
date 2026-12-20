@@ -1,0 +1,188 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BROWSER_ID_KEY,
+  TAB_ID_KEY,
+  DEVICE_NAME_KEY,
+  PlaybackPublisher,
+  browserIdOf,
+  clampVolume,
+  createTabDevice,
+  detectDeviceInfo,
+  groupOtherDevices,
+  interpolatePosition,
+  isSameBrowser,
+  normalizeRepeatMode,
+  renewTabId,
+} from '../src/lib/connect-model.ts';
+
+function store(initial = {}) {
+  const data = new Map(Object.entries(initial));
+  return {
+    data,
+    getItem: key => (data.has(key) ? data.get(key) : null),
+    setItem: (key, value) => data.set(key, String(value)),
+    removeItem: key => data.delete(key),
+  };
+}
+
+const ids = (...values) => () => values.shift();
+const mac = { name: 'Mac', kind: 'desktop' };
+
+test('tabs of one browser share a browser ID but keep their own tab ID', () => {
+  const local = store();
+  const first = createTabDevice(local, store(), mac, ids('browser', 'tab-a'));
+  const second = createTabDevice(local, store(), mac, ids('tab-b'));
+  assert.equal(first.id, 'browser:tab-a');
+  assert.equal(second.id, 'browser:tab-b');
+  assert.ok(isSameBrowser(first.id, second.id));
+  assert.equal(local.getItem(BROWSER_ID_KEY), 'browser');
+});
+
+test('a reload keeps the tab ID, and an ID from before grouping is replaced', () => {
+  const local = store({ [BROWSER_ID_KEY]: 'browser' });
+  assert.equal(createTabDevice(local, store({ [TAB_ID_KEY]: 'browser:tab-a' }), mac, ids()).id, 'browser:tab-a');
+  const session = store({ [TAB_ID_KEY]: 'old-uuid' });
+  assert.equal(createTabDevice(local, session, mac, ids('tab-c')).id, 'browser:tab-c');
+  assert.equal(session.getItem(TAB_ID_KEY), 'browser:tab-c');
+});
+
+test('a saved device name wins over the detected one', () => {
+  const local = store({ [BROWSER_ID_KEY]: 'b', [DEVICE_NAME_KEY]: 'Studio' });
+  assert.equal(createTabDevice(local, store(), mac, ids('t')).name, 'Studio');
+});
+
+test('storage that throws still yields a usable device', () => {
+  const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() {} };
+  const device = createTabDevice(broken, broken, mac, ids('b', 't'));
+  assert.equal(device.id, 'b:t');
+});
+
+test('a duplicated tab gets a new tab ID in the same browser', () => {
+  const session = store();
+  const renewed = renewTabId({ id: 'browser:tab-a', name: 'Mac', kind: 'desktop', onlineAt: 1 }, session, ids('tab-z'));
+  assert.equal(renewed.id, 'browser:tab-z');
+  assert.equal(session.getItem(TAB_ID_KEY), 'browser:tab-z');
+});
+
+test('IDs from before grouping stand alone', () => {
+  assert.equal(browserIdOf('legacy'), 'legacy');
+  assert.ok(!isSameBrowser('legacy', 'other'));
+  assert.ok(!isSameBrowser(undefined, 'x:y'));
+});
+
+test('the device list shows each other browser once and never this browser', () => {
+  const online = [
+    { id: 'me:1', name: 'Mac', kind: 'desktop', onlineAt: 1 },
+    { id: 'me:2', name: 'Mac', kind: 'desktop', onlineAt: 2 },
+    { id: 'phone:1', name: 'iPhone', kind: 'phone', onlineAt: 3 },
+    { id: 'pc:1', name: 'PC', kind: 'desktop', onlineAt: 4 },
+    { id: 'pc:2', name: 'PC', kind: 'desktop', onlineAt: 5 },
+  ];
+  assert.deepEqual(groupOtherDevices(online, 'me:1', null).map(d => d.id), ['phone:1', 'pc:2']);
+  // The tab that is playing represents its browser, even if it is older.
+  assert.deepEqual(groupOtherDevices(online, 'me:1', 'pc:1').map(d => d.id), ['phone:1', 'pc:1']);
+});
+
+test('position moves on while playing and stops at the end', () => {
+  const state = { positionSec: 10, durationSec: 30, isPlaying: true, updatedAt: 1_000 };
+  assert.equal(interpolatePosition(state, 6_000), 15);
+  assert.equal(interpolatePosition(state, 60_000), 30);
+  assert.equal(interpolatePosition({ ...state, isPlaying: false }, 60_000), 10);
+  assert.equal(interpolatePosition({ ...state, positionSec: Number.NaN }, 1_000), 0);
+});
+
+test('detects common devices', () => {
+  assert.deepEqual(detectDeviceInfo({ userAgent: 'iPhone', platform: '', maxTouchPoints: 5 }), { name: 'iPhone', kind: 'phone' });
+  assert.deepEqual(detectDeviceInfo({ userAgent: 'Mac OS X', platform: 'MacIntel', maxTouchPoints: 5 }), { name: 'iPad', kind: 'tablet' });
+  assert.deepEqual(detectDeviceInfo({ userAgent: 'Android Tablet', platform: '', maxTouchPoints: 5 }), { name: 'Android Tablet', kind: 'tablet' });
+  assert.deepEqual(detectDeviceInfo(undefined), { name: 'Web Player', kind: 'desktop' });
+});
+
+test('normalizers reject bad values', () => {
+  assert.equal(clampVolume(4), 1);
+  assert.equal(clampVolume(-1), 0);
+  assert.equal(clampVolume('x'), 1);
+  assert.equal(normalizeRepeatMode('loop'), 'off');
+  assert.equal(normalizeRepeatMode('track'), 'track');
+});
+
+function fakeClock() {
+  let now = 0;
+  let timers = [];
+  return {
+    timers: {
+      now: () => now,
+      setTimeout: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
+      clearTimeout: t => { timers = timers.filter(x => x !== t); },
+    },
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        const due = timers.filter(t => t.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        timers = timers.filter(t => t !== due);
+        now = due.at;
+        due.fn();
+      }
+      now = end;
+    },
+  };
+}
+
+function publisher({ canPublish = () => true } = {}) {
+  const clock = fakeClock();
+  const sent = [], saved = [];
+  const pub = new PlaybackPublisher(
+    { broadcast: s => sent.push(s.volume), persist: s => saved.push(s.volume), canPublish },
+    { broadcastMs: 200, persistMs: 1000, idlePersistMs: 15_000 },
+    clock.timers,
+  );
+  return { pub, clock, sent, saved };
+}
+
+const state = volume => ({ volume });
+
+test('a burst of changes sends the first at once, then the latest, and saves once', () => {
+  const { pub, clock, sent, saved } = publisher();
+  for (let i = 1; i <= 20; i++) { pub.publish(state(i / 20), true); clock.advance(5); }
+  assert.deepEqual(sent, [0.05]);
+  clock.advance(1000);
+  assert.deepEqual(sent, [0.05, 1]);
+  assert.deepEqual(saved, [1]);
+});
+
+test('routine updates are saved at most every 15 seconds', () => {
+  const { pub, clock, saved } = publisher();
+  pub.publish(state(0.1), false);
+  clock.advance(1000);
+  assert.deepEqual(saved, [0.1]);
+  pub.publish(state(0.2), false);
+  clock.advance(5000);
+  assert.deepEqual(saved, [0.1]);
+  clock.advance(10_000);
+  pub.publish(state(0.3), false);
+  clock.advance(1000);
+  assert.deepEqual(saved, [0.1, 0.3]);
+});
+
+test('a claim saves at once and drops older queued updates', () => {
+  const { pub, clock, sent, saved } = publisher();
+  pub.publish(state(0.1), true);
+  pub.publish(state(0.2), true);
+  pub.persistNow(state(0.9));
+  clock.advance(5000);
+  assert.deepEqual(sent, [0.1]);
+  assert.deepEqual(saved, [0.9]);
+});
+
+test('nothing queued goes out after another device takes over', () => {
+  let remote = false;
+  const { pub, clock, sent, saved } = publisher({ canPublish: () => !remote });
+  pub.publish(state(0.1), true);
+  pub.publish(state(0.2), true);
+  remote = true;
+  clock.advance(5000);
+  assert.deepEqual(sent, [0.1]);
+  assert.deepEqual(saved, []);
+});
