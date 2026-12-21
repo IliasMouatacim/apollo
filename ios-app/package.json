@@ -1,0 +1,15 @@
+{
+  "name": "apollo-ios",
+  "private": true,
+  "description": "Native iPhone shell for Apollo, installed with SideStore",
+  "scripts": {
+    "sync": "cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/ios": "^8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  }
+}

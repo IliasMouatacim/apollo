@@ -24,6 +24,15 @@ import {
 } from '@/lib/device-connect';
 import { useConnectChannel } from '@/lib/use-connect-channel';
 import { resolveMedia } from '@/lib/private-media';
+import {
+  PRELOAD_LEAD_SECONDS,
+  PRELOAD_MAX_BYTES,
+  STALL_RESTART_MS,
+  audioMimeType,
+  chooseAutoNext,
+  recoveryStep,
+  storagePathFromSignedUrl,
+} from '@/lib/playback-recovery';
 import { deleteSong, removeUnusedSongMedia } from '@/lib/delete-song';
 import { useBackgroundSaves } from '@/components/BackgroundSaves';
 import SongSearch from '@/components/SongSearch';
@@ -140,6 +149,14 @@ export default function Home() {
   const prevSongRef = useRef<() => void>(() => {});
   const nextSongRef = useRef<() => void>(() => {});
   const lastPositionSyncRef = useRef<number>(0);
+  // Background playback: the next track, chosen and downloaded before the current one ends.
+  const upNextRef = useRef<{ afterId: string; songId: string } | null>(null);
+  const preloadRef = useRef<{ songId: string; objectUrl: string } | null>(null);
+  /** The downloaded copy currently loaded in the audio element, freed once another track replaces it. */
+  const activeBlobRef = useRef<{ songId: string; objectUrl: string } | null>(null);
+  const preloadingRef = useRef<string | null>(null);
+  const failuresRef = useRef(new Map<string, number>());
+  const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const libraryVersion = useRef(0);
   const accountRef = useRef<string | null>(null);
@@ -264,6 +281,15 @@ export default function Home() {
       audioRef.current.removeAttribute('src');
       audioRef.current.load();
     }
+    for (const held of [preloadRef.current, activeBlobRef.current]) {
+      if (held) URL.revokeObjectURL(held.objectUrl);
+    }
+    preloadRef.current = null;
+    activeBlobRef.current = null;
+    upNextRef.current = null;
+    failuresRef.current.clear();
+    if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
+    stallTimerRef.current = null;
     setLoadedLibrary(undefined);
     setLibraryError(null);
     setSongs([]);
@@ -599,6 +625,27 @@ export default function Home() {
     isPlayingRef.current = false;
   };
 
+  /**
+   * The source to load for a track: its downloaded copy when there is one,
+   * otherwise its streaming link. Frees the copy of the track it replaces.
+   */
+  const takeSource = (song: Song) => {
+    const held = preloadRef.current;
+    let next: { songId: string; objectUrl: string } | null = null;
+    if (held?.songId === song.id) {
+      next = held;
+      preloadRef.current = null;
+    }
+    const previous = activeBlobRef.current;
+    if (previous && previous.objectUrl !== next?.objectUrl) URL.revokeObjectURL(previous.objectUrl);
+    activeBlobRef.current = next;
+    return next?.objectUrl ?? song.url;
+  };
+
+  const isLoaded = (player: HTMLAudioElement, song: Song) =>
+    player.src === song.url ||
+    (activeBlobRef.current?.songId === song.id && player.src === activeBlobRef.current.objectUrl);
+
   const startLocalPlayback = (
     song: Song,
     positionSec = 0,
@@ -611,10 +658,10 @@ export default function Home() {
     if (!player || !song.url) return;
 
     ensurePlaybackAudioSession();
-    const sameTrack = player.src === song.url;
+    const sameTrack = isLoaded(player, song);
     if (!sameTrack) {
       pendingSeekRef.current = positionSec > 0 ? { songId: song.id, positionSec } : null;
-      player.src = song.url;
+      player.src = takeSource(song);
     } else if (positionSec >= 0) {
       try {
         player.currentTime = positionSec;
@@ -1012,7 +1059,7 @@ export default function Home() {
     connect.claimedAtRef.current = claimNow;
     if (audioRef.current) {
       pendingSeekRef.current = null;
-      audioRef.current.src = song.url;
+      audioRef.current.src = takeSource(song);
       audioRef.current.volume = localVolumeRef.current;
       const playPromise = audioRef.current.play();
       if (playPromise && typeof playPromise.catch === 'function') {
@@ -1250,13 +1297,20 @@ export default function Home() {
     return playOrder.length ? playOrder.map(id => byId.get(id)).filter((song): song is Song => !!song) : songs;
   }, [playOrder, songs]);
 
+  // A new order means a new choice of next track.
+  useEffect(() => { upNextRef.current = null; }, [isShuffle, repeatMode, playOrder]);
+
   function stepTrack(step: number, automatic = false) {
     if (!currentSong || !playingList.length) return;
     const index = playingList.findIndex(track => track.id === currentSong.id);
     const count = playingList.length;
     if (automatic && !isShuffle && repeatMode === 'off' && index === count - 1) return;
     const offset = isShuffle && step > 0 && count > 1 ? 1 + Math.floor(Math.random() * (count - 1)) : step;
-    const track = playingList[(index + offset + count) % count];
+    // Play the track that was already chosen and downloaded, so shuffle and the download agree.
+    const planned = automatic && upNextRef.current?.afterId === currentSong.id
+      ? playingList.find(item => item.id === upNextRef.current?.songId)
+      : undefined;
+    const track = planned ?? playingList[(index + offset + count) % count];
     if (track.id === currentSong.id && audioRef.current) {
       audioRef.current.currentTime = 0;
       if (audioRef.current.paused) togglePlay();
@@ -1594,10 +1648,103 @@ export default function Home() {
     publishLocalState({}, true);
   };
 
+  /** A fresh link for a track whose link expired or failed, saved for later plays too. */
+  const resignSong = async (song: Song): Promise<string | null> => {
+    const path = storagePathFromSignedUrl(song.url);
+    if (!path) return null;
+    const { data, error } = await supabase.storage.from('media').createSignedUrl(path, 86400);
+    if (error || !data?.signedUrl) return null;
+    const url = data.signedUrl;
+    setSongs(prev => prev.map(item => item.id === song.id ? { ...item, url } : item));
+    if (currentSongRef.current?.id === song.id) currentSongRef.current = { ...currentSongRef.current, url };
+    return url;
+  };
+
+  // Near the end of a track, download the next one. On a locked phone the
+  // page only runs while audio plays, so the next track has to be ready
+  // before this one ends rather than fetched at that moment.
+  const preloadNext = async () => {
+    const current = currentSongRef.current;
+    if (!current || remoteStateRef.current) return;
+    const next = chooseAutoNext(queue, playingList, current.id, { shuffle: isShuffle, repeat: repeatMode });
+    if (!next) {
+      upNextRef.current = null;
+      return;
+    }
+    if (upNextRef.current?.afterId !== current.id) upNextRef.current = { afterId: current.id, songId: next.id };
+    const planned = upNextRef.current.songId;
+    const plannedSong = queue.find(item => item.id === planned) ?? playingList.find(item => item.id === planned);
+    if (!plannedSong?.url || preloadRef.current?.songId === planned || preloadingRef.current === planned) return;
+
+    preloadingRef.current = planned;
+    try {
+      const get = (url: string) => fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(60_000) });
+      let response = await get(plannedSong.url);
+      if (!response.ok) {
+        await response.body?.cancel();
+        const fresh = await resignSong(plannedSong);
+        if (!fresh) return;
+        response = await get(fresh);
+      }
+      const size = Number(response.headers.get('Content-Length'));
+      if (!response.ok || size > PRELOAD_MAX_BYTES) {
+        await response.body?.cancel();
+        return;
+      }
+      const data = await response.blob();
+      if (upNextRef.current?.songId !== planned || data.size > PRELOAD_MAX_BYTES) return;
+      const blob = new Blob([data], { type: audioMimeType(plannedSong.url, data.type) });
+      if (preloadRef.current) URL.revokeObjectURL(preloadRef.current.objectUrl);
+      preloadRef.current = { songId: planned, objectUrl: URL.createObjectURL(blob) };
+    } catch {
+      // Not downloaded: the track streams normally when its turn comes.
+    } finally {
+      if (preloadingRef.current === planned) preloadingRef.current = null;
+    }
+  };
+
+  // A track that fails to load gets a fresh link and one retry at the same
+  // position, then Apollo moves to the next track instead of stopping.
+  const handleAudioError = async () => {
+    const player = audioRef.current;
+    const song = currentSongRef.current;
+    if (!player?.hasAttribute('src') || !song) return;
+    const attempts = failuresRef.current.get(song.id) ?? 0;
+    failuresRef.current.set(song.id, attempts + 1);
+
+    if (recoveryStep(attempts) === 'retry') {
+      const position = Number.isFinite(player.currentTime) ? player.currentTime : 0;
+      const fresh = await resignSong(song);
+      if (currentSongRef.current?.id !== song.id) return;
+      pendingSeekRef.current = position > 0 ? { songId: song.id, positionSec: position } : null;
+      // Retry from the network, not from a downloaded copy that may be the problem.
+      if (activeBlobRef.current) URL.revokeObjectURL(activeBlobRef.current.objectUrl);
+      activeBlobRef.current = null;
+      player.src = fresh ?? currentSongRef.current.url;
+      player.play().catch(() => setIsPlaying(false));
+      return;
+    }
+
+    const hasNext = queue.length > 0 ||
+      chooseAutoNext(queue, playingList, song.id, { shuffle: isShuffle, repeat: repeatMode === 'track' ? 'all' : repeatMode }) !== null;
+    if (hasNext) {
+      setNotice(`Couldn't play "${song.title}". Playing the next song.`);
+      if (queue.length) playQueuedTrack(0);
+      else stepTrack(1, true);
+    } else {
+      setNotice('Playback failed. Try another track or refresh.');
+    }
+  };
+
   const handleTimeUpdate = () => {
-    if (audioRef.current) {
+    const player = audioRef.current;
+    if (player) {
       if (Date.now() - lastPositionSyncRef.current >= 1000) {
         syncMediaPositionState();
+      }
+      const left = player.duration - player.currentTime;
+      if (Number.isFinite(left) && left > 0 && left <= PRELOAD_LEAD_SECONDS && !player.paused) {
+        void preloadNext();
       }
     }
   };
@@ -1607,13 +1754,54 @@ export default function Home() {
     setIsPlaying(true);
     isPlayingRef.current = true;
     connect.claimedAtRef.current = Date.now();
-    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
-    syncMediaPositionState();
+    // The lock screen is told "playing" once sound actually starts (onPlaying),
+    // so it never counts seconds for a track that is still loading.
+    watchForStall();
     const state = buildLocalState({ isPlaying: true, updatedAt: connect.claimedAtRef.current });
     if (state) broadcastClaim(state);
   };
 
+  const clearStallWatch = () => {
+    if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
+    stallTimerRef.current = null;
+  };
+
+  // A track meant to be playing that makes no progress (stuck loading, often
+  // on a locked phone) is reloaded from a fresh link, then skipped if it
+  // stays stuck, instead of sitting silent until the app is opened.
+  const watchForStall = () => {
+    clearStallWatch();
+    const player = audioRef.current;
+    const song = currentSongRef.current;
+    if (!player || !song || player.paused) return;
+    const startedAt = player.currentTime;
+    stallTimerRef.current = setTimeout(() => {
+      stallTimerRef.current = null;
+      const now = audioRef.current;
+      if (!now || now.paused || currentSongRef.current?.id !== song.id) return;
+      if (now.currentTime > startedAt + 0.5) return;
+      console.warn('Playback stalled; reloading the track');
+      void handleAudioError();
+    }, STALL_RESTART_MS);
+  };
+
+  const handleAudioPlaying = () => {
+    clearStallWatch();
+    const playing = currentSongRef.current?.id;
+    if (playing) failuresRef.current.delete(playing);
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+    syncMediaPositionState();
+  };
+
+  const handleAudioWaiting = () => {
+    if ('mediaSession' in navigator && audioRef.current && !audioRef.current.paused) {
+      navigator.mediaSession.playbackState = 'paused';
+    }
+    watchForStall();
+  };
+
   const handleAudioPause = () => {
+    clearStallWatch();
     setIsPlaying(false);
     isPlayingRef.current = false;
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
@@ -2551,7 +2739,10 @@ export default function Home() {
         }}
         onRateChange={syncMediaPositionState}
         onTimeUpdate={handleTimeUpdate}
-        onError={() => { if (audioRef.current?.hasAttribute('src')) setNotice('Playback failed. Try another track or refresh.'); }}
+        onError={() => { void handleAudioError(); }}
+        onPlaying={handleAudioPlaying}
+        onWaiting={handleAudioWaiting}
+        onStalled={watchForStall}
         onEnded={handleSongEnd}
       />
     </>
