@@ -67,7 +67,7 @@ const apifyJson = (data: object, status = 200) =>
 
 export async function apifyMp3(
   url: string, token: string, title: string, signal: AbortSignal,
-  runId?: string, cancel = false,
+  runId?: string, cancel = false, onProgress?: (progress: number, stage: string) => void,
 ) {
   if (!/^apify_api_[A-Za-z0-9_-]{10,150}$/.test(token)) return failure('Enter a valid Apify API token.', 400);
   if ((runId !== undefined && !apifyId.test(runId)) || (cancel && !runId)) return failure('Invalid Apify run.', 400);
@@ -110,6 +110,7 @@ export async function apifyMp3(
       return failure('Apify could not finish this conversion. Check run ' + runId + ' in Apify.');
     }
 
+    onProgress?.(78, 'Downloading MP3…');
     const dataset = await request(apifyOrigin + '/v2/datasets/' + data.defaultDatasetId + '/items?limit=1');
     if (!dataset.ok) {
       await dataset.body?.cancel();
@@ -130,6 +131,7 @@ export async function apifyMp3(
       await audio.body?.cancel();
       return failure('Apify created a file, but Apollo couldn’t retrieve it.');
     }
+    onProgress?.(82, 'Verifying MP3…');
     return await mp3Response(audio.body, title, () => failure('Apify returned a file that isn’t a valid MP3.'));
   } catch (error) {
     const retryablePoll = Boolean(runId && !cancel && !signal.aborted);
@@ -143,12 +145,16 @@ export async function apifyMp3(
 // Server-side saves keep the same run through every poll. Never automatically
 // restart a paid conversion if Apify loses contact or exceeds its deadline.
 export async function finishApify(url: string, token: string, title: string, signal: AbortSignal,
-  existingRun?: string, interval = 2500) {
+  existingRun?: string, interval = 2500, onProgress?: (progress: number, stage: string) => void,
+  trackSeconds?: number) {
   let runId = existingRun;
   let transientFailures = 0;
+  const runStartedAt = Date.now();
+  const expectedConvertMs = Math.max(25_000, Math.min(180_000, 18_000 + (trackSeconds || 210) * 220));
   const { setTimeout: wait } = await import('node:timers/promises');
+  onProgress?.(8, 'Starting converter…');
   while (!signal.aborted) {
-    const response = await apifyMp3(url, token, title, signal, runId);
+    const response = await apifyMp3(url, token, title, signal, runId, false, onProgress);
     if (response.status !== 202) {
       if (runId && response.headers.get('X-Apollo-Retryable') === '1' && transientFailures < 3) {
         transientFailures += 1;
@@ -161,6 +167,13 @@ export async function finishApify(url: string, token: string, title: string, sig
     const job = await response.json();
     runId ??= job.runId;
     if (!runId) return failure('Apify did not return a run ID. Check Apify before retrying.');
+    if (job.status === 'READY') {
+      onProgress?.(14, 'Waiting for converter…');
+    } else if (job.status === 'RUNNING') {
+      const ratio = (Date.now() - runStartedAt) / expectedConvertMs;
+      const pct = Math.min(74, Math.round(20 + 54 * (1 - Math.exp(-1.4 * ratio))));
+      onProgress?.(pct, 'Converting audio…');
+    }
     await wait(interval, undefined, { signal });
   }
   return failure('Apify timed out. Check your runs before retrying.', 504);

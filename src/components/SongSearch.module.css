@@ -30,8 +30,13 @@
   border:1px solid var(--border-glass); border-radius:var(--panel-radius); font-size:14px;
 }
 .save div { flex:1; min-width:0; overflow-wrap:anywhere; }
-.save strong { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:var(--text-primary); margin-bottom:3px; }
-.save > svg { color:var(--accent); }
+.save strong { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:var(--text-primary); margin-bottom:0; }
+.saveHead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:4px; }
+.saveHead strong { flex:1; min-width:0; }
+.savePercent { flex-shrink:0; font-size:13px; font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums; }
+.saveBar { margin-top:8px; height:5px; width:100%; background:var(--line); border-radius:999px; overflow:hidden; }
+.saveFill { height:100%; background:var(--accent); border-radius:999px; transition:width 0.35s ease; }
+.save > svg { color:var(--accent); flex-shrink:0; }
 .save[role=alert] > svg { color:var(--danger); }
 .save button { width:44px; height:44px; }
 .actions [role=status] { font-size:14px; color:var(--accent); font-weight:600; }

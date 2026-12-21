@@ -77,8 +77,8 @@ export async function POST(request: Request) {
       });
       const origin = request.url;
       try {
-        const status = await startSave(db, owner, track, signal => {
-          if (key) return finishApify(url, key, track.title, signal, existingRun);
+        const status = await startSave(db, owner, track, (signal, report) => {
+          if (key) return finishApify(url, key, track.title, signal, existingRun, 2500, report, track.seconds);
           if (yout) return youtMp3(url, yout, track.title, track.artist, signal);
           return service ? forwardImport(service, new Request(origin, { signal }), token, url)
             : nativeMp3(url, signal);
