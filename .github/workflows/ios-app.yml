@@ -1,0 +1,75 @@
+name: iPhone app
+
+# Builds an unsigned Apollo.ipa and publishes it as the "ios-latest" release.
+# SideStore signs it with your own Apple ID when you install it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ios-app/**'
+      - '.github/workflows/ios-app.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-app
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ios-app/package-lock.json
+
+      - name: Prepare the Xcode project
+        working-directory: ios-app
+        run: |
+          npm ci
+          npx cap sync ios
+
+      - name: Build the app (unsigned)
+        working-directory: ios-app/ios/App
+        run: |
+          xcodebuild build \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package Apollo.ipa
+        run: |
+          mkdir -p dist/Payload
+          cp -R ios-app/ios/App/build/Build/Products/Release-iphoneos/App.app dist/Payload/
+          cd dist && zip -qry Apollo.ipa Payload && ls -lh Apollo.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Apollo-ipa
+          path: dist/Apollo.ipa
+
+      - name: Publish to the ios-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Apollo for iPhone, build ${{ github.run_number }}. Install with SideStore: open SideStore, tap +, pick Apollo.ipa."
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest dist/Apollo.ipa --clobber
+            gh release edit ios-latest --notes "$notes"
+          else
+            gh release create ios-latest dist/Apollo.ipa --title "Apollo for iPhone" --notes "$notes" --prerelease
+          fi
