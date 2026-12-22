@@ -1,38 +1,8 @@
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 260;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  display: flex;
-  justify-content: flex-end;
-  animation: fadeIn 0.2s ease;
-}
-
-.drawer {
-  width: min(420px, 100%);
-  height: 100%;
-  background: var(--glass);
-  backdrop-filter: blur(32px) saturate(165%);
-  -webkit-backdrop-filter: blur(32px) saturate(165%);
-  border-left: 1px solid var(--line);
-  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.55);
-  display: flex;
-  flex-direction: column;
-  padding: max(24px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom));
-  gap: 18px;
-  overflow-y: auto;
-  animation: slideIn 0.26s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
 .header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--line);
 }
 
 .headerTitle {
@@ -45,7 +15,7 @@
   color: var(--accent);
 }
 
-.headerTitle h3 {
+.headerTitle h2 {
   font-size: 1.2rem;
   line-height: 1.15;
   color: var(--text-primary);
@@ -107,8 +77,6 @@
   font-size: 12px;
   font-weight: 700;
   color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .currentName {
@@ -142,8 +110,6 @@
 .sectionLabel {
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-muted);
   margin-bottom: 8px;
 }
@@ -287,7 +253,6 @@
   color: var(--on-accent);
   font-size: 12.5px;
   font-weight: 650;
-  border-radius: 0 0 var(--panel-radius) var(--panel-radius);
 }
 
 .bannerText {
@@ -334,50 +299,6 @@
   background: var(--on-accent);
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes slideIn {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
-}
-
-@keyframes slideUp {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
-}
-
 @media (max-width: 768px) {
-  .overlay {
-    align-items: flex-end;
-    justify-content: center;
-  }
-
-  .drawer {
-    width: 100%;
-    height: auto;
-    max-height: 82dvh;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-    border-radius: var(--panel-radius) var(--panel-radius) 0 0;
-    padding: 20px 16px calc(22px + env(safe-area-inset-bottom, 0px));
-    animation: slideUp 0.24s cubic-bezier(0.22, 0.72, 0.26, 1);
-  }
-
-  .renameForm input {
-    font-size: 16px;
-  }
-
-  .banner {
-    padding: 6px 14px;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .drawer {
-    backdrop-filter: none;
-    background: var(--bg-surface);
-  }
+  .renameForm input { font-size: 16px; }
 }

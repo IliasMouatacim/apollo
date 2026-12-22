@@ -6,6 +6,13 @@ import "@fontsource-variable/inter-tight/index.css";
 import "@fontsource-variable/inter-tight/wght-italic.css";
 import "@fontsource-variable/dm-sans/index.css";
 import "./globals.css";
+import { designCache, designs } from "@/lib/appearance";
+
+// Paint the design this browser used last instead of flashing the default
+// while the session loads. See Next's "Preventing flash before hydration" guide.
+const restoreDesign = `try{var d=localStorage.getItem(${JSON.stringify(designCache)}),c=${JSON.stringify(
+  Object.fromEntries(Object.entries(designs).map(([key, value]) => [key, value.header])),
+)};if(Object.prototype.hasOwnProperty.call(c,d)){document.documentElement.dataset.design=d;var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=c[d]}}catch(e){}`;
 
 export const metadata: Metadata = {
   title: "APOLLO",
@@ -33,9 +40,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="apple-touch-icon" href="/brands/signal-cut.png" />
+        <script dangerouslySetInnerHTML={{ __html: restoreDesign }} />
       </head>
       <body>
         <main className="app-container">

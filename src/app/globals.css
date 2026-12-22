@@ -8,7 +8,7 @@
   --body: 'Space Grotesk Variable', sans-serif;
   --display: 'Unbounded Variable', sans-serif; --display-style: normal; --display-weight: 800;
   --control-radius: 9px; --panel-radius: 14px; --art-radius: 6px;
-  --mark: url(/brands/signal-cut-mark.svg);
+  --mark: url(/brands/signal-cut-mark.svg); --logo: url(/brands/signal-cut-header.svg);
 }
 [data-design="soundprint"] {
   color-scheme: light;
@@ -20,7 +20,7 @@
   --body: 'DM Sans Variable', sans-serif;
   --display: 'Playfair Display Variable', Georgia, serif; --display-style: italic; --display-weight: 900;
   --control-radius: 999px; --panel-radius: 28px; --art-radius: 18px;
-  --mark: url(/brands/soundprint-mark.svg);
+  --mark: url(/brands/soundprint-mark.svg); --logo: url(/brands/soundprint-header.svg);
 }
 [data-design="solar-lyre"] {
   color-scheme: dark;
@@ -32,7 +32,7 @@
   --body: 'Inter Tight Variable', sans-serif;
   --display: var(--body); --display-style: normal; --display-weight: 850;
   --control-radius: 14px; --panel-radius: 20px; --art-radius: 10px;
-  --mark: url(/brands/solar-lyre-mark.svg);
+  --mark: url(/brands/solar-lyre-mark.svg); --logo: url(/brands/solar-lyre-header.svg);
 }
 [data-design="roomtone"] {
   color-scheme: light;
@@ -44,7 +44,7 @@
   --body: 'Space Grotesk Variable', sans-serif;
   --display: var(--body); --display-style: normal; --display-weight: 700;
   --control-radius: 6px; --panel-radius: 9px; --art-radius: 4px;
-  --mark: url(/brands/roomtone-mark.svg);
+  --mark: url(/brands/roomtone-mark.svg); --logo: url(/brands/roomtone-header.svg);
 }
 [data-design="tape-tail"] {
   color-scheme: dark;
@@ -56,7 +56,7 @@
   --body: 'DM Sans Variable', sans-serif;
   --display: 'Inter Tight Variable', sans-serif; --display-style: italic; --display-weight: 900;
   --control-radius: 999px; --panel-radius: 22px; --art-radius: 12px;
-  --mark: url(/brands/tape-tail-mark.svg);
+  --mark: url(/brands/tape-tail-mark.svg); --logo: url(/brands/tape-tail-header.svg);
 }
 [data-design="sound-creature"] {
   color-scheme: light;
@@ -68,18 +68,16 @@
   --body: 'DM Sans Variable', sans-serif;
   --display: var(--body); --display-style: normal; --display-weight: 950;
   --control-radius: 999px; --panel-radius: 32px; --art-radius: 20px;
-  --mark: url(/brands/sound-creature-mark.svg);
+  --mark: url(/brands/sound-creature-mark.svg); --logo: url(/brands/sound-creature-header.svg);
 }
 :root {
-  --neon-violet: var(--accent); --neon-pink: var(--accent); --neon-cyan: var(--accent);
-  --neon-amber: var(--accent); --neon-emerald: var(--accent);
+  --neon-cyan: var(--accent);
   --accent-glow: color-mix(in srgb, var(--accent) 12%, transparent);
   --border-neon: color-mix(in srgb, var(--accent) 45%, transparent);
   --glass: color-mix(in srgb, var(--bg-surface) 94%, transparent);
+  --ease: cubic-bezier(.22, 1, .36, 1);
   --soft: color-mix(in srgb, var(--text-primary) 7%, transparent);
   --line: color-mix(in srgb, var(--text-primary) 14%, transparent);
-  --radius-md: var(--art-radius); --radius-lg: var(--panel-radius); --radius-xl: var(--panel-radius); --radius-full: 999px;
-  --shadow-neon: 0 8px 28px #00000020;
 }
 [data-design="miami-vibe"] {
   color-scheme: dark;
@@ -88,33 +86,39 @@
   --text-primary: #fff5fa; --text-secondary: #e2cfee; --text-muted: #bcaad6;
   --border-glass: #533975; --danger: #ff9a90;
   --header: #130d28; --header-ink: #fff5fa; --header-action: #69f2e7;
-  --neon-cyan: #69f2e7; --neon-violet: #c29aff; --neon-amber: #ffbe75;
+  --neon-cyan: #69f2e7;
   --body: 'DM Sans Variable', sans-serif;
   --display: 'Inter Tight Variable', sans-serif; --display-style: italic; --display-weight: 900;
   --control-radius: 999px; --panel-radius: 24px; --art-radius: 14px;
-  --mark: url(/brands/miami-vibe-mark.svg);
+  --mark: url(/brands/miami-vibe-mark.svg); --logo: url(/brands/miami-vibe-header.svg);
   --bay: url(/brands/miami-vibe-bay.svg);
   --sunset: linear-gradient(115deg,#ffbe75,#ff84ad 60%,#ff74cc);
 }
 * { box-sizing: border-box; padding: 0; margin: 0; }
 html, body { height: 100%; width: 100%; overflow: hidden; background: var(--bg-deep); color: var(--text-primary); font-family: var(--body); -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; }
-button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color .16s ease, border-color .16s ease, color .16s ease, opacity .16s ease, transform .2s var(--ease); }
+img { -webkit-user-drag: none; }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+button, summary { cursor: pointer; }
 button:disabled { opacity: .4; cursor: not-allowed; }
-h1, h2, h3 { font-family: var(--display); font-style: var(--display-style); font-weight: var(--display-weight); letter-spacing: -.045em; }
+h1, h2, h3 { font-family: var(--display); font-style: var(--display-style); font-weight: var(--display-weight); letter-spacing: -.035em; word-spacing: .09em; }
 [data-design="tape-tail"] :is(h1,h2,h3) { letter-spacing:-.02em; word-spacing:.065em; }
 ::selection { background: var(--accent); color: var(--on-accent); }
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-thumb { background: var(--border-glass); border-radius: 8px; }
-.btn-neon, .btn-cyber-outline { display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 12px 20px; border-radius: var(--control-radius); font: 650 14px var(--body); cursor: pointer; transition: background .18s, transform .18s; text-decoration: none; white-space: nowrap; }
+.btn-neon, .btn-cyber-outline { display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 12px 20px; border-radius: var(--control-radius); font: 650 14px var(--body); cursor: pointer; text-decoration: none; white-space: nowrap; }
 .btn-neon { border: 1px solid transparent; background: var(--accent); color: var(--on-accent); }
-.btn-neon:hover { background: var(--accent-bright); transform: translateY(-1px); }
+.btn-neon:hover:not(:disabled) { background: var(--accent-bright); }
 .btn-cyber-outline { border: 1px solid var(--border-glass); background: transparent; color: var(--text-primary); }
 .btn-cyber-outline:hover { background: var(--soft); border-color: var(--border-neon); }
 .input-cyber { width: 100%; background: var(--bg-deep); border: 1px solid var(--border-glass); border-radius: var(--art-radius); padding: 13px 15px; color: var(--text-primary); font: inherit; font-size: 14px; }
 .input-cyber::placeholder { color: var(--text-muted); }
-.input-cyber:focus { outline: 1px solid var(--accent); }
-@keyframes spinSlow { to { transform: rotate(360deg); } }
-.animate-spin-slow { animation: spinSlow 15s linear infinite; }
+.input-cyber { transition: border-color .16s ease, box-shadow .16s ease; }
+.input-cyber:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+/* A band of light crossing a loading placeholder. */
+.shimmer { position: relative; overflow: hidden; background: var(--soft); }
+.shimmer::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, var(--soft) 50%, transparent 80%); transform: translateX(-100%); animation: shimmer 1.5s ease-in-out infinite; }
+@keyframes shimmer { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .shimmer::after { content: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }

@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, Heart, ListMusic, MonitorSpeaker, Music2, Pause, Play, Plus, Search, Shuffle, Upload } from 'lucide-react';
+import Playing from './Playing';
 import ui from './MusicHome.module.css';
 import { trackArt, type Song, type Playlist } from './track-art';
 
@@ -48,7 +49,7 @@ export default function MusicHome(props: HomeProps) {
       <div className={ui.motif} aria-hidden="true" />
       <div className={ui.heroText}>
         {ready && !loading && !error && <div className={ui.kicker}><AudioLines size={18}/>Made for you</div>}
-        {loading ? <h1 aria-label="Loading music" className={ui.loading}/> : error ? <>
+        {loading ? <div className={ui.loading} aria-hidden="true"><i className="shimmer"/><i className="shimmer"/><i className="shimmer"/></div> : error ? <>
           <h1>Library offline</h1>
           <button className={ui.primary} onClick={props.retry}>Try again</button>
         </> : ready ? <>
@@ -76,7 +77,12 @@ export default function MusicHome(props: HomeProps) {
         </>}
       </div>
     </section>
-    {loading ? <div className={ui.placeholder} role="status" aria-label="Loading tracks"/> : !songs.length ? (
+    {loading ? <div role="status" aria-label="Loading your music">
+      <div className={ui.heading}><i className={'shimmer ' + ui.headingLoading}/></div>
+      <div className={ui.shelf}>{[0,1,2,3,4,5].map(card => <div key={card} className={ui.cardLoading}>
+        <i className="shimmer"/><b className="shimmer"/><b className="shimmer"/>
+      </div>)}</div>
+    </div> : !songs.length ? (
       // Signed-in users with an empty library already have both actions in the hero.
       signedIn ? null : <section>
         <div className={ui.heading}><h2>Get started</h2></div>
@@ -105,7 +111,7 @@ export default function MusicHome(props: HomeProps) {
         <div className={ui.shelf} ref={shelf}>
           {songs.slice(0, 12).map(song => {
             const active = song.id === currentId && playing;
-            return <button key={song.id} onClick={() => props.onPlay(song, songs)} aria-label={(active ? 'Pause ' : 'Play ') + song.title} data-active={active}>
+            return <button key={song.id} onClick={() => props.onPlay(song, songs)} aria-label={(active ? 'Pause ' : 'Play ') + song.title} data-active={active} data-current={song.id === currentId}>
               <span className={ui.cover}>
                 <img {...trackArt(song)} alt="" loading="lazy" decoding="async" />
                 <span>{active ? <Pause size={18} fill="currentColor"/> : <Play size={18} fill="currentColor"/>}</span>
@@ -118,9 +124,9 @@ export default function MusicHome(props: HomeProps) {
       <div className={ui.columns}>
         {mostPlayed.length > 0 && <section>
           <div className={ui.heading}><h2>On repeat</h2></div>
-          {mostPlayed.slice(0,5).map((song,index) => <div key={song.id} className={ui.row}>
-            <button onClick={() => props.onPlay(song, mostPlayed)}>
-              <span className={ui.rank}>{song.id === currentId && playing ? <AudioLines size={17}/> : String(index+1).padStart(2,'0')}</span>
+          {mostPlayed.slice(0,5).map((song,index) => <div key={song.id} className={ui.row} data-current={song.id === currentId}>
+            <button onClick={() => props.onPlay(song, mostPlayed)} aria-label={(song.id === currentId && playing ? 'Pause ' : 'Play ') + song.title}>
+              <span className={ui.rank}>{song.id === currentId ? <Playing moving={playing}/> : index + 1}</span>
               <img {...trackArt(song)} alt="" loading="lazy"/>
               <span><strong>{song.title}</strong><small>{song.artist}</small></span>
             </button>

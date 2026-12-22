@@ -80,13 +80,13 @@ export default function YouTubeImport({ onImport, disabled, apifyConnected }: { 
       const name = file.name;
       setDownload({ url: URL.createObjectURL(file), name });
       onImport(file);
-      setMessage('MP3 ready. Download it below, or review the track details and tap Add to Apollo Library.');
+      setMessage('MP3 ready. Download it below, or review the track details and tap Add to library.');
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setMessage((e as Error).message);
     } finally { setBusy(false); }
   }
 
-  return <section aria-label="Import from YouTube" style={{ display: 'grid', gap: 12, marginBottom: 24 }}>
+  return <section aria-label="Import from YouTube" style={{ display: 'grid', gap: 12, marginBottom: 20 }}>
     <label htmlFor="youtube-link">Import from YouTube</label>
     <input className="input-cyber" id="youtube-link" type="url" inputMode="url" placeholder="Paste a YouTube video link" value={url}
       disabled={busy || disabled} onChange={e => setUrl(e.target.value)} style={{ width: '100%', minHeight: 44, fontSize: 16 }} />

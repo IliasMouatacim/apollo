@@ -109,3 +109,8 @@
   .card[data-design="miami-vibe"] { height:54px; padding-block:3px; }
   .card[data-design="miami-vibe"] .mark, .card[data-design="miami-vibe"] .type { height:26px; }
 }
+
+.chooser { transition:opacity .22s ease, transform .32s var(--ease); }
+.card { transition:transform .2s var(--ease); }
+.card:active { transform:scale(.98); }
+@starting-style { .chooser[open] { opacity:0; transform:translateY(14px) scale(.98); } }

@@ -135,18 +135,11 @@ export function DeviceConnectDrawer({
   );
 
   return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Connect to a device"
-        className={styles.drawer}
-        onClick={event => event.stopPropagation()}
-      >
-        <div className={styles.header}>
+    <>
+        <div className={styles.header} data-sheet-drag>
           <div className={styles.headerTitle}>
             <MonitorSpeaker size={22} />
-            <h3>Connect to a device</h3>
+            <h2>Connect to a device</h2>
           </div>
           <button type="button" className={styles.closeBtn} aria-label="Close devices" onClick={onClose}>
             <X size={18} />
@@ -268,7 +261,6 @@ export function DeviceConnectDrawer({
             Open Apollo on your phone or another device signed into the same account to see what&apos;s playing and switch playback between devices.
           </div>
         )}
-      </div>
-    </div>
+    </>
   );
 }

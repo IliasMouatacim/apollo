@@ -136,6 +136,9 @@ export default function SongSearch({ query, songs, apifyConnected, apifyChecking
         </form>
       </details>)}
     <div role="status">{!failed && status}</div>
+    {!results.length && status === 'Searching YouTube…' && <div aria-hidden="true">
+      {[0,1,2].map(row => <div key={row} className={'shimmer ' + styles.pending}/>)}
+    </div>}
     {!results.length && status !== 'Searching YouTube…' &&
       <button onClick={() => { setStatus('Searching YouTube…'); setRetry(n => n + 1); }}>Retry search</button>}
     {results.map(track => {

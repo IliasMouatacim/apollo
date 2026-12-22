@@ -10,6 +10,8 @@ export const designs = {
 
 export type Design = keyof typeof designs;
 export const defaultDesign: Design = 'signal-cut';
+/** Where this browser remembers the design to paint before the account loads. */
+export const designCache = 'apollo_design';
 
 export function savedDesign(value: unknown): Design | undefined {
   return typeof value === 'string' && Object.hasOwn(designs, value) ? value as Design : undefined;

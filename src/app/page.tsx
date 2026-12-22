@@ -3,11 +3,11 @@
 import { flushSync } from "react-dom";
 import { useEffect, useState, useRef, useMemo } from "react";
 import {
-  House, Pencil, Play, Pause, SkipBack, SkipForward, Volume2, Upload, Music,
-  Plus, X, ChevronDown, Image as ImageIcon, Search, Sparkles,
-  Heart, List, Grid, ArrowDownUp, Library, AudioLines, Check,
+  House, Pencil, Play, Pause, SkipBack, SkipForward, Upload, Music,
+  Plus, X, ChevronDown, ChevronRight, Image as ImageIcon, Search,
+  Heart, List, Grid, ArrowDownUp, Library, Check,
   RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic,
-  ArrowUp, ArrowDown, Trash2, User as UserIcon, LogOut, MonitorSpeaker,
+  ArrowUp, ArrowDown, User as UserIcon, LogOut, MonitorSpeaker,
 } from "lucide-react";
 import PlaybackTime from '@/components/PlaybackTime';
 import { DeviceConnectDrawer, DeviceIcon, RemoteDeviceBanner } from '@/components/DeviceConnect';
@@ -45,6 +45,11 @@ import styles from "./page.module.css";
 
 import { useAppearance } from '@/components/Appearance';
 import MusicHome from '@/components/MusicHome';
+import Playing from '@/components/Playing';
+import Sheet from '@/components/Sheet';
+import Toast, { type Notice } from '@/components/Toast';
+import TrackList from '@/components/TrackList';
+import Volume from '@/components/Volume';
 import { cover, trackArt, type Song, type Playlist } from '@/components/track-art';
 import { dailyMix } from '@/lib/daily-mix';
 import ui from './Shell.module.css';
@@ -80,6 +85,14 @@ function safeSetActionHandler(action: MediaSessionAction, handler: MediaSessionA
 }
 
 type Tab = 'home' | 'my-library' | 'favorites' | 'mix';
+
+function readSetting(name: string) {
+  try { return localStorage.getItem('apollo_' + name); } catch { return null; }
+}
+function saveSetting(name: string, value: string) {
+  try { localStorage.setItem('apollo_' + name, value); } catch { /* Kept for this visit only. */ }
+}
+
 export default function Home() {
   const [apifyAccount, setApifyAccount] = useState<{ id: string; connected: boolean; error?: string }>();
   const [youtKey, setYoutKey] = useState('');
@@ -118,6 +131,8 @@ export default function Home() {
   const [authUsername, setAuthUsername] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
+  /** A result to report in the account dialog that isn't an error. */
+  const [authInfo, setAuthInfo] = useState<string | null>(null);
 
   // Apollo Connect (Spotify Connect-style multi-device playback)
   const [selfDevice, setSelfDevice] = useState<ConnectedDevice | null>(null);
@@ -144,6 +159,7 @@ export default function Home() {
   const [editingList, setEditingList] = useState<Playlist>();
   const [selection, setSelection] = useState<string[]>([]);
   const [playlistQuery, setPlaylistQuery] = useState('');
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const prevSongRef = useRef<() => void>(() => {});
@@ -168,14 +184,15 @@ export default function Home() {
   const headerRef = useRef<HTMLElement>(null);
   const bottomBarRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, showNotice] = useState<Notice | null>(null);
+  const setNotice = (text: string) => showNotice({ text, id: Date.now() });
   const [limit, setLimit] = useState(40);
   const moreRef = useRef<HTMLButtonElement>(null);
   const [playOrder, setPlayOrder] = useState<string[]>([]);
 
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(''), 2600);
+    const timer = setTimeout(() => showNotice(null), 2000 + notice.text.length * 35);
     return () => clearTimeout(timer);
   }, [notice]);
 
@@ -183,7 +200,7 @@ export default function Home() {
   const [isDraggingOverPage, setIsDraggingOverPage] = useState(false);
 
   const userId = user?.id ?? null;
-  const appearance = useAppearance(userId, user?.user_metadata?.apollo_design);
+  const appearance = useAppearance(userId, user?.user_metadata?.apollo_design, authReady);
   const activeApifyAccount = userId && apifyAccount?.id === userId ? apifyAccount : undefined;
   const apifyConnected = activeApifyAccount?.connected === true;
 
@@ -197,6 +214,13 @@ export default function Home() {
       return nextUser;
     });
   };
+
+  // Remember how this browser likes its library and volume.
+  useEffect(() => {
+    if (readSetting('view') === 'grid') setViewMode('grid');
+    const volume = parseFloat(readSetting('volume') ?? '');
+    if (volume > 0 && volume <= 1) setLocalVolume(volume);
+  }, []);
 
   useEffect(() => {
     ensurePlaybackAudioSession();
@@ -339,7 +363,8 @@ export default function Home() {
   const requireAccount = (action: () => void) => {
     if (!user) {
       setAuthMode('signup');
-      setAuthError('Create an account or sign in to add and access your private music.');
+      setAuthError(null);
+      setAuthInfo('Create an account or sign in to add music to your library.');
       setIsAuthModalOpen(true);
       return;
     }
@@ -352,6 +377,7 @@ export default function Home() {
     e.preventDefault();
     setAuthLoading(true);
     setAuthError(null);
+    setAuthInfo(null);
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: authEmail.trim(),
@@ -375,6 +401,7 @@ export default function Home() {
     e.preventDefault();
     setAuthLoading(true);
     setAuthError(null);
+    setAuthInfo(null);
     try {
       const { data, error } = await supabase.auth.signUp({
         email: authEmail.trim(),
@@ -397,7 +424,7 @@ export default function Home() {
         setIsAuthModalOpen(false);
       } else {
         setAuthMode('signin');
-        setAuthError('Account created. Check your email to confirm it, then sign in.');
+        setAuthInfo('Account created. Check your email to confirm it, then sign in.');
       }
     } catch (err: any) {
       setAuthError(err?.message || "Failed to create account.");
@@ -410,13 +437,14 @@ export default function Home() {
     e.preventDefault();
     setAuthLoading(true);
     setAuthError(null);
+    setAuthInfo(null);
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(authEmail.trim(), {
         redirectTo: typeof window !== 'undefined' ? window.location.origin : 'https://apollo-sepia.vercel.app',
       });
       if (error) throw error;
       setAuthMode('signin');
-      setAuthError('Password reset link sent. Check your email to choose a new password.');
+      setAuthInfo('Password reset link sent. Check your email to choose a new password.');
     } catch (err: any) {
       setAuthError(err?.message || "Failed to send password reset email.");
     } finally {
@@ -428,6 +456,7 @@ export default function Home() {
     e.preventDefault();
     setAuthLoading(true);
     setAuthError(null);
+    setAuthInfo(null);
     try {
       const { error } = await supabase.auth.updateUser({ password: authPassword });
       if (error) throw error;
@@ -489,6 +518,7 @@ export default function Home() {
       setNewPlaylistName(playlist?.name ?? '');
       setSelection(playlist?.songIds ?? []);
       setPlaylistQuery('');
+      setConfirmingDelete(false);
       setIsPlaylistModalOpen(true);
     });
   }
@@ -504,6 +534,18 @@ export default function Home() {
     savePlaylists(editingList ? playlists.map(p => p.id === updated.id ? updated : p) : [...playlists, updated]);
     setIsPlaylistModalOpen(false);
     switchLibrary('my-library', updated.id);
+  }
+
+  function deletePlaylist() {
+    if (!editingList) return;
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      return;
+    }
+    savePlaylists(playlists.filter(playlist => playlist.id !== editingList.id));
+    setIsPlaylistModalOpen(false);
+    if (activePlaylistId === editingList.id) switchLibrary('my-library');
+    setNotice('Playlist deleted');
   }
 
   // Apollo Connect: the transport lives in useConnectChannel; this component
@@ -857,11 +899,12 @@ export default function Home() {
             setIsModalOpen(true);
           } else {
             setAuthMode('signup');
-            setAuthError('Create an account or sign in before uploading music.');
+            setAuthError(null);
+            setAuthInfo('Create an account or sign in to add music to your library.');
             setIsAuthModalOpen(true);
           }
         } else {
-          alert("Please drop valid audio files (.mp3, .wav, .flac, .m4a)");
+          setNotice('Those files aren’t audio. Try MP3, WAV, FLAC, M4A, OGG or AAC.');
         }
       }
     };
@@ -1225,6 +1268,7 @@ export default function Home() {
     setLocalVolume(clamped);
     localVolumeRef.current = clamped;
     if (audioRef.current) audioRef.current.volume = clamped;
+    if (clamped > 0) saveSetting('volume', String(clamped));
     if (currentSongRef.current) publishLocalState({ volume: clamped }, false);
   };
 
@@ -1601,15 +1645,6 @@ export default function Home() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (songToDelete) return;
-      if (e.key === 'Escape') {
-        if (isMobilePlayerExpanded) return;
-        if (isModalOpen) { setIsModalOpen(false); setDroppedFiles([]); return; }
-        if (isPlaylistModalOpen) { setIsPlaylistModalOpen(false); return; }
-        if (isDevicesOpen) { setIsDevicesOpen(false); return; }
-        if (isQueueOpen) setIsQueueOpen(false);
-        else if (isAuthModalOpen) setIsAuthModalOpen(false);
-        return;
-      }
       if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A', 'SUMMARY'].includes((e.target as HTMLElement)?.tagName)) return;
 
       if (e.code === 'Space') {
@@ -1628,7 +1663,7 @@ export default function Home() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentSong, isPlaying, playingList, isShuffle, queue, isMobilePlayerExpanded, isQueueOpen, isDevicesOpen, isAuthModalOpen, isModalOpen, isPlaylistModalOpen, songToDelete, isRemoteActive, remoteState]);
+  }, [currentSong, isPlaying, playingList, isShuffle, queue, songToDelete, isRemoteActive, remoteState]);
 
   const handleLoadedMetadata = () => {
     const player = audioRef.current;
@@ -1892,14 +1927,20 @@ export default function Home() {
     searchRef.current?.blur();
     contentRef.current?.scrollTo(0, 0);
   }
-  function showAccount() {
-    setAuthMode('signin');
+  function changeAuthMode(mode: typeof authMode) {
+    setAuthMode(mode);
     setAuthError(null);
+    setAuthInfo(null);
+  }
+  function showAccount() {
+    changeAuthMode('signin');
     setIsAuthModalOpen(true);
   }
 
   const loading = !authReady || (!!user && loadedLibrary !== user.id && !libraryError);
   const visibleSongs = displayedSongs.slice(0, limit);
+  // A new view fades in; typing in search stays in the same one.
+  const viewKey = searching ? 'search' : activePlaylistId ?? activeTab;
   useEffect(() => {
     setLimit(40);
   }, [searchQuery, activePlaylistId, activeTab, vibeFilter, sortBy, userId]);
@@ -1911,7 +1952,7 @@ export default function Home() {
     }, { root: contentRef.current, rootMargin: '500px' });
     observer.observe(moreRef.current);
     return () => observer.disconnect();
-  }, [displayedSongs.length, limit, home]);
+  }, [displayedSongs.length, limit, viewKey]);
 
   function switchLibrary(tab: Tab, playlist: string | null = null) {
     closeSearch();
@@ -1923,6 +1964,31 @@ export default function Home() {
     switchLibrary('home');
     setSortBy('newest');
   }
+  function changeView() {
+    const next = viewMode === 'list' ? 'grid' : 'list';
+    setViewMode(next);
+    saveSetting('view', next);
+  }
+  const remoteTime = isRemoteActive && remoteState ? {
+    positionSec: remoteState.positionSec,
+    durationSec: remoteState.durationSec,
+    isPlaying: remoteState.isPlaying,
+    updatedAt: remoteState.updatedAt,
+    onSeek: handleRemoteSeek,
+  } : undefined;
+  const displayLiked = !!displaySong && favorites.has(displaySong.id);
+  const likeButton = displaySong && <button className={styles.icon} aria-pressed={displayLiked}
+    aria-label={displayLiked ? 'Remove from favorites' : 'Add to favorites'} title={displayLiked ? 'Remove from favorites' : 'Add to favorites'}
+    onClick={() => toggleLike(displaySong.id)}><Heart size={20} fill={displayLiked ? 'currentColor' : 'none'}/></button>;
+  const playButton = (size: number) => <button className={styles.playMain} aria-label={displayPlaying ? 'Pause' : 'Play'}
+    title={displayPlaying ? 'Pause' : 'Play'} onClick={togglePlay}>
+    {displayPlaying ? <Pause size={size} fill="currentColor"/> : <Play data-play size={size} fill="currentColor"/>}
+  </button>;
+  const shuffleButton = (size: number) => <button className={styles.icon} aria-label="Shuffle" title="Shuffle"
+    aria-pressed={displayShuffle} data-dot={displayShuffle} onClick={toggleShuffle}><Shuffle size={size}/></button>;
+  const repeatButton = (size: number) => <button className={styles.icon} aria-label={'Repeat: ' + (displayRepeat === 'track' ? 'one track' : displayRepeat)}
+    title={'Repeat: ' + (displayRepeat === 'track' ? 'one track' : displayRepeat)} data-on={displayRepeat !== 'off'} data-dot={displayRepeat !== 'off'}
+    onClick={toggleRepeatMode}>{displayRepeat === 'track' ? <Repeat1 size={size}/> : <Repeat size={size}/>}</button>;
   const navigation = <>
     <button aria-current={home && !searchOpen ? 'page' : undefined} onClick={goHome}><House/>Home</button>
     <button className={ui.searchTab} aria-pressed={searchOpen || searching} onClick={focusSearch}><Search/>Search</button>
@@ -1934,20 +2000,11 @@ export default function Home() {
 
   return (
     <>
-      {/* Full-Page Cyber Drag & Drop Overlay */}
       {isDraggingOverPage && (
-        <div className={styles.fullPageDragOverlay}>
-          <div className={styles.dragOverlayContent}>
-            <div className={styles.dragPulseIcon}>
-              <Upload size={54} style={{ color: 'var(--neon-cyan)' }} />
-            </div>
-            <h2 className="gradient-text-flashy" style={{ fontSize: '2.5rem', fontWeight: 800, margin: 0 }}>
-              DROP AUDIO FILES TO IMPORT
-            </h2>
-            <p style={{ fontSize: '1.1rem', color: 'var(--text-secondary)', margin: 0 }}>
-              Drop single tracks or full album folders directly into Apollo Audio Engine
-            </p>
-          </div>
+        <div className={styles.drop}>
+          <Upload size={44}/>
+          <h2>Drop to add music</h2>
+          <p>Drop songs or a whole album at once.</p>
         </div>
       )}
 
@@ -1955,7 +2012,7 @@ export default function Home() {
         <header ref={headerRef} className={ui.header} data-search={searchOpen || searching}>
           <div className={ui.bar}>
             <button className={ui.logo} onClick={goHome} aria-label="Apollo home" title="Home">
-              <img alt="" src={'/brands/' + appearance.design + '-header.svg'}/>
+              <span/>
             </button>
             <nav className={ui.desktopNav} aria-label="Music navigation">{navigation}</nav>
             <div className={ui.find}>
@@ -1999,6 +2056,7 @@ export default function Home() {
         <div ref={contentRef} className={ui.scroll} data-playing={!!displaySong}>
           <div className={ui.page}>
           {(!searching || loading || libraryError || displayedSongs.length > 0) && saves.banner()}
+          <div key={viewKey} className={ui.view}>
           {home ? <MusicHome mix={mix} songs={songs} playlists={playlists} signedIn={!!user}
             currentId={displaySong?.id} playing={displayPlaying} playingMix={playingMix} loading={loading}
             error={libraryError} retry={() => fetchSongs()} playMix={playDailyMix} onPlay={playSelection}
@@ -2037,7 +2095,6 @@ export default function Home() {
             </>}
             {!searching && activeTab !== 'mix' && (filtering || availableFilters.length > 1) &&
               <div className={styles.genres} role="group" aria-label="Filter tracks">
-                <button aria-pressed={!filtering} onClick={() => setVibeFilter('all')}>All</button>
                 {availableFilters.map(key =>
                   <button key={key} aria-pressed={vibeFilter === key}
                     onClick={() => setVibeFilter(vibeFilter === key ? 'all' : key)}>{key}</button>)}
@@ -2055,24 +2112,24 @@ export default function Home() {
                   <option value="plays">Most played</option>
                 </select>
               </label>}
-              <button aria-label={viewMode === 'list' ? 'Grid View' : 'List View'}
-                onClick={() => setViewMode(viewMode === 'list' ? 'grid' : 'list')}>
+              <button aria-label={viewMode === 'list' ? 'Grid view' : 'List view'}
+                title={viewMode === 'list' ? 'Grid view' : 'List view'} onClick={changeView}>
                 {viewMode === 'list' ? <Grid size={18}/> : <List size={20}/>}
               </button>
             </div>}
             {loading ? <div className={styles.skeleton} role="status" aria-label="Loading tracks">
-              <div/><div/><div/>
+              {[0,1,2,3,4,5].map(row => <div key={row}><i className="shimmer"/><span><b className="shimmer"/><b className="shimmer"/></span></div>)}
             </div> : searching && !libraryError && displayedSongs.length === 0 ? (
               !user ? <button className="btn-neon" onClick={showAccount}>Sign in to search YouTube</button>
               : <SongSearch key={user.id + ':' + searchQuery.trim()} query={searchQuery.trim()}
                   saves={saves} songs={songs} apifyConnected={apifyConnected} apifyChecking={!activeApifyAccount} apifyError={activeApifyAccount?.error}
                   onApifyChange={token => updateApifyConnection(user.id, token)} youtKey={youtKey} setYoutKey={setYoutKey} />
             ) : displayedSongs.length === 0 ? (
-              <div className={styles.libraryEmpty}>
-                <div className={styles.emptyRecord}>{activeTab === 'favorites' ? <Heart size={25}/> : <AudioLines size={25}/>}</div>
-                <h3>{libraryError ? 'Library unavailable' : filtering ? 'No matching tracks' :
+              <div className={styles.empty}>
+                {activeTab === 'favorites' ? <Heart size={34}/> : <Music size={34}/>}
+                <h2>{libraryError ? 'Library unavailable' : filtering ? 'No matching tracks' :
                   activeTab === 'favorites' ? 'No favorites yet' : activePlaylistId ? 'This playlist is empty' :
-                  user ? 'Find your first track' : 'Your music, in one place'}</h3>
+                  user ? 'Find your first track' : 'Your music, in one place'}</h2>
                 <p>{libraryError || (filtering ? 'Try another filter or search by title.' : activeTab === 'favorites' ?
                   'Tap the heart beside a track to save it here.' : user ?
                   'Search for a song by title or artist, or add an audio file.' :
@@ -2081,211 +2138,73 @@ export default function Home() {
                   if (libraryError) fetchSongs();
                   else if (filtering || activeTab === 'favorites' || activePlaylistId) switchLibrary('my-library');
                   else if (user) focusSearch();
-                  else { setAuthMode('signin'); setIsAuthModalOpen(true); }
+                  else showAccount();
                 }}>
                   {libraryError ? 'Retry' : filtering || activeTab === 'favorites' || activePlaylistId ? 'Browse library' :
                     user ? <><Search size={16}/>Search music</> : 'Sign in'}
                 </button>
               </div>
             ) : (
-              <div className={ui.tracks} data-view={viewMode}>
-                {visibleSongs.map((song, index) => {
-                  const active = song.id === displaySong?.id && displayPlaying;
-                  const liked = favorites.has(song.id);
-                  return <div key={song.id} className={ui.track} data-active={active}>
-                    <button className={ui.play} onClick={() => playSong(song, true)}
-                      aria-label={(active ? 'Pause ' : 'Play ') + song.title}>
-                      <span className={ui.index}>{active ? <AudioLines size={17}/> : index + 1}</span>
-                      <span className={ui.art}>
-                        <img {...trackArt(song)} alt="" loading="lazy" decoding="async" />
-                        <span>{active ? <Pause size={18} fill="white"/> : <Play size={18} fill="white"/>}</span>
-                      </span>
-                      <span className={ui.trackMeta}><strong>{song.title}</strong><small>{song.artist}</small></span>
-                      <span className={ui.album}>{song.album}</span>
-                    </button>
-                    <button aria-label="Add to queue" title="Add to queue" onClick={() => addToQueue(song)}><Plus size={19}/></button>
-                    <button aria-pressed={liked} aria-label={liked ? 'Remove from favorites' : 'Add to favorites'}
-                      title={liked ? 'Remove from favorites' : 'Add to favorites'} onClick={() => toggleLike(song.id)}>
-                      <Heart size={18} fill={liked ? 'currentColor' : 'none'}/>
-                    </button>
-                    <button aria-label={'Delete ' + song.title} title="Delete song" onClick={() => {
-                      setDeleteError('');
-                      setSongToDelete(song);
-                    }}>
-                      <Trash2 size={17} />
-                    </button>
-                  </div>;
-                })}
-              </div>
+              <TrackList songs={visibleSongs} view={viewMode} currentId={displaySong?.id} playing={displayPlaying} favorites={favorites}
+                onPlay={song => playSong(song, true)} onQueue={addToQueue} onLike={toggleLike}
+                onDelete={song => { setDeleteError(''); setSongToDelete(song); }}/>
             )}
             {visibleSongs.length < displayedSongs.length &&
-              <button className="btn-cyber-outline" ref={moreRef} onClick={() => setLimit(n => n + 40)}>Show more tracks</button>}
+              <button className={'btn-cyber-outline ' + styles.more} ref={moreRef} onClick={() => setLimit(n => n + 40)}>Show more tracks</button>}
           </section>}
+          </div>
           </div>
         </div>
         <div ref={bottomBarRef} className={ui.bottomBar}>
           {displaySong && (
-            <div className={styles.mobileMiniPlayer}>
-              <PlaybackTime
-                mode="mini"
-                audio={audioRef}
-                remote={isRemoteActive && remoteState ? {
-                  positionSec: remoteState.positionSec,
-                  durationSec: remoteState.durationSec,
-                  isPlaying: remoteState.isPlaying,
-                  updatedAt: remoteState.updatedAt,
-                  onSeek: handleRemoteSeek,
-                } : undefined}
-              />
-              <button type="button" className={styles.miniPlayerTrackInfo} aria-label="Open Now Playing"
-                onClick={() => setIsMobilePlayerExpanded(true)}>
-                <img {...trackArt(displaySong)} alt="" className={styles.miniPlayerArt} />
-                <span className={styles.miniPlayerMeta}>
+            <div className={styles.miniPlayer}>
+              <PlaybackTime mode="mini" audio={audioRef} remote={remoteTime}/>
+              <button type="button" className={styles.miniTrack} aria-label="Open Now Playing" onClick={() => setIsMobilePlayerExpanded(true)}>
+                <img {...trackArt(displaySong)} alt=""/>
+                <span>
                   <strong>{displaySong.title}</strong>
                   <small>{isRemoteActive ? `On ${activeDeviceName} · ` : ''}{displaySong.artist}</small>
                 </span>
               </button>
-              <div className={styles.miniPlayerControls}>
-                <button
-                  className={styles.miniPlayerBtn}
-                  aria-label="Connect to a device"
-                  onClick={(e) => { e.stopPropagation(); setIsDevicesOpen(true); }}
-                  style={{ color: isRemoteActive ? 'var(--accent)' : 'var(--text-muted)' }}
-                >
-                  <MonitorSpeaker size={19} />
-                </button>
-
-                <button
-                  className={styles.miniPlayerBtn} aria-label="Favorite" aria-pressed={favorites.has(displaySong.id)}
-                  onClick={(e) => { e.stopPropagation(); toggleLike(displaySong.id); }}
-                  style={{ color: likedSongIds.includes(displaySong.id) ? 'var(--neon-pink)' : 'var(--text-muted)' }}
-                >
-                  <Heart size={19} fill={likedSongIds.includes(displaySong.id) ? 'var(--neon-pink)' : 'none'} />
-                </button>
-
-                <button
-                  className={styles.miniPlayerPlayBtn} aria-label={displayPlaying ? "Pause" : "Play"}
-                  onClick={(e) => { e.stopPropagation(); togglePlay(); }}
-                >
-                  {displayPlaying ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" style={{ marginLeft: '2px' }} />}
-                </button>
-
-                <button
-                  className={styles.miniPlayerBtn} aria-label="Next track"
-                  onClick={(e) => { e.stopPropagation(); nextSong(); }}
-                >
-                  <SkipForward size={19} fill="currentColor" />
-                </button>
-              </div>
+              {(isRemoteActive || otherDevices.length > 0) && <button className={styles.icon} data-on={isRemoteActive}
+                aria-label="Connect to a device" onClick={() => setIsDevicesOpen(true)}><MonitorSpeaker size={19}/></button>}
+              {likeButton}
+              {playButton(18)}
+              <button className={styles.icon} data-strong="true" aria-label="Next track" onClick={nextSong}><SkipForward size={20} fill="currentColor"/></button>
             </div>
           )}
           <nav className={ui.dock} aria-label="Music navigation">{navigation}</nav>
-          {notice && <div role="status" className={styles.notice}>{notice}</div>}
         </div>
-      </div>
 
-      {displaySong && (
-        <>
-          {/* Desktop Cyberdeck Player Bar */}
-          <div className={styles.cyberPlayer} data-remote={isRemoteActive}>
-            <div className={styles.playerMainRow}>
-              <button aria-label="Open Now Playing" className={styles.playerTrackMeta} onClick={() => setIsMobilePlayerExpanded(true)}>
-                <div className={styles.playerArtWrap}>
-                  <img {...trackArt(displaySong)} alt="" />
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div className={styles.playerTitleText}>{displaySong.title}</div>
-                  <div className={styles.playerArtistText}>{displaySong.artist}</div>
-                </div>
-              </button>
-
-              <div className={styles.playerCenterControls}>
-                <div className={styles.controlButtons} style={{ gap: '0.6rem' }}>
-                  <button 
-                    className={styles.btnControlIcon} 
-                    onClick={toggleShuffle}
-                    style={{ color: displayShuffle ? 'var(--neon-cyan)' : 'var(--text-muted)' }}
-                    title={displayShuffle ? "Shuffle On" : "Shuffle Off"}
-                  >
-                    <Shuffle size={16} />
-                  </button>
-
-                  <button className={styles.btnControlIcon} onClick={skipBackward10} title="Rewind 10s">
-                    <RotateCcw size={17} />
-                  </button>
-
-                  <button className={styles.btnControlIcon} onClick={prevSong} title="Previous Song">
-                    <SkipBack size={20} fill="currentColor" />
-                  </button>
-
-                  <button className={styles.btnPlayMain} onClick={togglePlay} title={displayPlaying ? "Pause" : "Play"}>
-                    {displayPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" style={{ marginLeft: '2px' }} />}
-                  </button>
-
-                  <button className={styles.btnControlIcon} onClick={nextSong} title="Next Song">
-                    <SkipForward size={20} fill="currentColor" />
-                  </button>
-
-                  <button className={styles.btnControlIcon} onClick={skipForward10} title="Skip 10s">
-                    <RotateCw size={17} />
-                  </button>
-
-                  <button 
-                    className={styles.btnControlIcon} 
-                    onClick={toggleRepeatMode}
-                    style={{ color: displayRepeat !== 'off' ? 'var(--neon-pink)' : 'var(--text-muted)' }}
-                    title={`Repeat: ${displayRepeat}`}
-                  >
-                    {displayRepeat === 'track' ? <Repeat1 size={17} /> : <Repeat size={17} />}
-                  </button>
-                </div>
-                
-                <PlaybackTime
-                  mode="desktop"
-                  audio={audioRef}
-                  remote={isRemoteActive && remoteState ? {
-                    positionSec: remoteState.positionSec,
-                    durationSec: remoteState.durationSec,
-                    isPlaying: remoteState.isPlaying,
-                    updatedAt: remoteState.updatedAt,
-                    onSeek: handleRemoteSeek,
-                  } : undefined}
-                />
+        {displaySong && (
+          <div className={styles.player} role="region" aria-label="Player">
+            <div className={styles.playerRow}>
+              <div className={styles.playerTrack}>
+                <button aria-label="Open Now Playing" title="Open Now Playing" className={styles.playerOpen} onClick={() => setIsMobilePlayerExpanded(true)}>
+                  <img {...trackArt(displaySong)} alt=""/>
+                  <span><strong>{displaySong.title}</strong><small>{displaySong.artist}</small></span>
+                </button>
+                {likeButton}
               </div>
 
-              <div className={styles.playerRightExtras}>
-                <button
-                  className={styles.btnControlIcon}
-                  onClick={() => setIsDevicesOpen(true)}
-                  style={{ color: isRemoteActive ? 'var(--accent)' : 'inherit' }}
-                  aria-label="Connect to a device"
-                  title={isRemoteActive ? `Playing on ${activeDeviceName}` : 'Connect to a device'}
-                >
-                  <MonitorSpeaker size={18} />
-                </button>
-
-                <button 
-                  className={styles.btnControlIcon} 
-                  onClick={() => setIsQueueOpen(true)}
-                  style={{ color: displayQueue.length > 0 ? 'var(--neon-amber)' : 'inherit' }}
-                  title="View Queue"
-                >
-                  <ListMusic size={18} />
-                </button>
-
-                <div className={styles.volumeBar}>
-                  <Volume2 size={18} style={{ color: 'var(--neon-cyan)' }} />
-                  <div 
-                    className={styles.progressTrackCyber} 
-                    style={{ height: '5px' }}
-                    onClick={(e) => {
-                      const bounds = e.currentTarget.getBoundingClientRect();
-                      handleVolumeChange((e.clientX - bounds.left) / bounds.width);
-                    }}
-                  >
-                    <div className={styles.progressFillCyber} style={{ width: `${displayVolume * 100}%` }}></div>
-                  </div>
+              <div className={styles.playerCenter}>
+                <div className={styles.transport}>
+                  {shuffleButton(17)}
+                  <button className={`${styles.icon} ${styles.skipTen}`} onClick={skipBackward10} aria-label="Back 10 seconds" title="Back 10 seconds"><RotateCcw size={17}/></button>
+                  <button className={styles.icon} data-strong="true" onClick={prevSong} aria-label="Previous track" title="Previous track"><SkipBack size={20} fill="currentColor"/></button>
+                  {playButton(20)}
+                  <button className={styles.icon} data-strong="true" onClick={nextSong} aria-label="Next track" title="Next track"><SkipForward size={20} fill="currentColor"/></button>
+                  <button className={`${styles.icon} ${styles.skipTen}`} onClick={skipForward10} aria-label="Forward 10 seconds" title="Forward 10 seconds"><RotateCw size={17}/></button>
+                  {repeatButton(17)}
                 </div>
+                <PlaybackTime mode="desktop" audio={audioRef} remote={remoteTime}/>
+              </div>
+
+              <div className={styles.playerExtras}>
+                <button className={styles.icon} data-on={isRemoteActive} onClick={() => setIsDevicesOpen(true)} aria-label="Connect to a device"
+                  title={isRemoteActive ? `Playing on ${activeDeviceName}` : 'Connect to a device'}><MonitorSpeaker size={18}/></button>
+                <button className={styles.icon} data-on={displayQueue.length > 0} onClick={() => setIsQueueOpen(true)} aria-label="Open queue" title="Queue"><ListMusic size={19}/></button>
+                <Volume value={displayVolume} onChange={handleVolumeChange} className={styles.volume} buttonClass={styles.icon}/>
               </div>
             </div>
 
@@ -2300,344 +2219,141 @@ export default function Home() {
               />
             )}
           </div>
+        )}
+      </div>
 
-          {/* Full-Screen Mobile Player Sheet */}
-          {isMobilePlayerExpanded && (
-            <dialog ref={element => { if (element && !element.open) element.showModal(); }}
-              onCancel={() => setIsMobilePlayerExpanded(false)} aria-label="Now Playing" className={styles.mobileExpandedSheet}>
-              <img className={styles.artBackdrop} alt="" {...trackArt(displaySong)} />
-              <div className={styles.mobileSheetHeader}>
-                <button 
-                  className={styles.mobileSheetCloseBtn} aria-label="Close player"
-                  onClick={() => setIsMobilePlayerExpanded(false)}
-                >
-                  <ChevronDown size={28} />
-                </button>
-                <div className={styles.mobileSheetHeaderTitle}>
-                  {isRemoteActive ? `On ${activeDeviceName}` : 'Now Playing'}
-                </div>
-                <button 
-                  className={styles.mobileSheetCloseBtn} aria-label="Favorite" aria-pressed={favorites.has(displaySong.id)}
-                  onClick={() => toggleLike(displaySong.id)}
-                  style={{ color: likedSongIds.includes(displaySong.id) ? 'var(--neon-pink)' : 'var(--text-muted)' }}
-                >
-                  <Heart size={22} fill={likedSongIds.includes(displaySong.id) ? 'var(--neon-pink)' : 'none'} />
-                </button>
-              </div>
+      <Toast notice={notice} raised={!!displaySong}/>
 
-              <div className={styles.mobileSheetBody}>
-                <div className={styles.mobileSheetArtWrap}>
-                  <img 
-                    {...trackArt(displaySong)}
-                    alt={displaySong.title} 
-                    className={`${styles.mobileSheetArt} ${displayPlaying ? styles.isVinylSpinning : ''}`} 
-                  />
-                  <div className={styles.mobileSheetArtGlow} />
-                </div>
-
-                <div className={styles.mobileSheetMeta}>
-                  <h2 className="gradient-text-flashy" style={{ fontSize: '1.6rem', fontWeight: 800, margin: 0 }}>
-                    {displaySong.title}
-                  </h2>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', marginTop: '0.25rem' }}>
-                    {displaySong.artist} {displaySong.album ? `• ${displaySong.album}` : ''}
-                  </p>
-                </div>
-
-                <PlaybackTime
-                  audio={audioRef}
-                  mode="full"
-                  remote={isRemoteActive && remoteState ? {
-                    positionSec: remoteState.positionSec,
-                    durationSec: remoteState.durationSec,
-                    isPlaying: remoteState.isPlaying,
-                    updatedAt: remoteState.updatedAt,
-                    onSeek: handleRemoteSeek,
-                  } : undefined}
-                />
-                <div className={styles.mobileSheetControlsRow}>
-                  <button 
-                    className={styles.btnControlIcon} 
-                    aria-label="Shuffle" aria-pressed={displayShuffle} onClick={toggleShuffle}
-                    style={{ color: displayShuffle ? 'var(--neon-cyan)' : 'var(--text-muted)' }}
-                  >
-                    <Shuffle size={22} />
-                  </button>
-
-                  <button className={styles.btnControlIcon} aria-label="Previous track" onClick={prevSong}>
-                    <SkipBack size={32} fill="currentColor" />
-                  </button>
-
-                  <button className={styles.mobileSheetPlayBtnMain} aria-label={displayPlaying ? "Pause" : "Play"} onClick={togglePlay}>
-                    {displayPlaying ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" style={{ marginLeft: '4px' }} />}
-                  </button>
-
-                  <button className={styles.btnControlIcon} aria-label="Next track" onClick={nextSong}>
-                    <SkipForward size={32} fill="currentColor" />
-                  </button>
-
-                  <button 
-                    className={styles.btnControlIcon} 
-                    aria-label={'Repeat ' + displayRepeat} onClick={toggleRepeatMode}
-                    style={{ color: displayRepeat !== 'off' ? 'var(--neon-pink)' : 'var(--text-muted)' }}
-                  >
-                    {displayRepeat === 'track' ? <Repeat1 size={22} /> : <Repeat size={22} />}
-                  </button>
-                </div>
-
-                <div className={styles.mobileSheetToolsRow}>
-                  <button
-                    className="btn-cyber-outline"
-                    style={{ flex: 1, fontSize: '0.8rem', padding: '0.55rem', color: isRemoteActive ? 'var(--accent)' : undefined, borderColor: isRemoteActive ? 'var(--border-neon)' : undefined }}
-                    onClick={() => { setIsMobilePlayerExpanded(false); setIsDevicesOpen(true); }}
-                  >
-                    <DeviceIcon kind={activeDeviceKind} size={17} /> {isRemoteActive ? activeDeviceName : 'Devices'}
-                  </button>
-                  <button 
-                    className="btn-cyber-outline" 
-                    style={{ flex: 1, fontSize: '0.8rem', padding: '0.55rem' }} 
-                    onClick={() => { setIsMobilePlayerExpanded(false); setIsQueueOpen(true); }}
-                  >
-                    <ListMusic size={18} /> Queue ({displayQueue.length})
-                  </button>
-                </div>
-              </div>
-            </dialog>
-          )}
-        </>
-      )}
-
-      {appearance.chooser}
-
-      {/* USER AUTHENTICATION MODAL */}
-      {isAuthModalOpen && (
-        <div className={styles.modalBackdrop} onClick={() => setIsAuthModalOpen(false)}>
-          <div role="dialog" aria-label="Account" aria-modal="true" className={styles.modalWindow} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.modalHead}>
-              <h3 className="gradient-text-flashy">
-                {authMode === 'recovery' ? "Set a new password" : user ? "Settings" : authMode === 'signin' ? "Sign in to Apollo" : authMode === 'forgot' ? "Reset your password" : "Create your private account"}
-              </h3>
-              <button aria-label="Close dialog" className="btn-cyber-outline" style={{ padding: '0.4rem' }} onClick={() => setIsAuthModalOpen(false)}>
-                <X size={18} />
-              </button>
-            </div>
-
-            {authMode === 'recovery' ? (
-              <div>
-                {authError && (
-                  <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'var(--soft)', border: '1px solid var(--neon-pink)', borderRadius: 'var(--radius-md)', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
-                    {authError}
-                  </div>
-                )}
-
-                <form onSubmit={handleUpdatePassword}>
-                  <div style={{ marginBottom: '1.5rem' }}>
-                    <label htmlFor="auth-new-password" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>New Password</label>
-                    <input
-                      id="auth-new-password"
-                      type="password"
-                      className="input-cyber"
-                      placeholder="••••••••••••"
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      minLength={8}
-                      autoComplete="new-password"
-                      required
-                    />
-                  </div>
-
-                  <button type="submit" className="btn-neon" style={{ width: '100%' }} disabled={authLoading}>
-                    {authLoading ? "Please wait..." : "Save new password"}
-                  </button>
-                </form>
-              </div>
-            ) : user ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', textAlign: 'center', padding: '1rem 0' }}>
-                <div className={styles.userAvatarWrap} style={{ width: '64px', height: '64px', margin: '0 auto', fontSize: '1.6rem' }}>
-                  {user.user_metadata?.username?.[0]?.toUpperCase() || user.email?.[0]?.toUpperCase() || "I"}
-                </div>
-
-                <div>
-                  <h4 style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--text-primary)' }}>
-                    {user.user_metadata?.username || user.email?.split('@')[0]}
-                  </h4>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{user.email}</p>
-                </div>
-                {appearance.settings}
-                <button className="btn-cyber-outline" onClick={() => { setIsAuthModalOpen(false); setIsDevicesOpen(true); }}>
-                  <MonitorSpeaker size={16}/> Connected devices · {otherDevices.length + 1}
-                </button>
-                <button 
-                  className="btn-cyber-outline" 
-                  style={{ width: '100%', color: 'var(--neon-pink)', marginTop: '0.5rem' }}
-                  onClick={handleSignOut}
-                >
-                  <LogOut size={16} /> Sign out
-                </button>
-              </div>
-            ) : (
-              <div>
-                {(authMode === 'signin' || authMode === 'signup') && (
-                  <div className={styles.authTabs}>
-                    <button 
-                      className={`${styles.authTab} ${authMode === 'signin' ? styles.authTabActive : ''}`}
-                      onClick={() => { setAuthMode('signin'); setAuthError(null); }}
-                    >
-                      Sign In
-                    </button>
-                    <button 
-                      className={`${styles.authTab} ${authMode === 'signup' ? styles.authTabActive : ''}`}
-                      onClick={() => { setAuthMode('signup'); setAuthError(null); }}
-                    >
-                      Register Account
-                    </button>
-                  </div>
-                )}
-
-                {authError && (
-                  <div style={{ marginBottom: '1rem', padding: '0.75rem', background: 'var(--soft)', border: '1px solid var(--neon-pink)', borderRadius: 'var(--radius-md)', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
-                    {authError}
-                  </div>
-                )}
-
-                <form onSubmit={authMode === 'signin' ? handleSignIn : authMode === 'forgot' ? handleForgotPassword : handleSignUp}>
-                  {authMode === 'signup' && (
-                    <div style={{ marginBottom: '1rem' }}>
-                      <label htmlFor="auth-username" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Username</label>
-                      <input 
-                        id="auth-username"
-                        type="text" 
-                        className="input-cyber" 
-                        placeholder="e.g. Juice999" 
-                        value={authUsername}
-                        onChange={(e) => setAuthUsername(e.target.value)}
-                        required={authMode === 'signup'}
-                      />
-                    </div>
-                  )}
-
-                  <div style={{ marginBottom: '1rem' }}>
-                    <label htmlFor="auth-email" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Email Address</label>
-                    <input 
-                      id="auth-email"
-                      type="email" 
-                      className="input-cyber" 
-                      placeholder="you@domain.com" 
-                      value={authEmail}
-                      onChange={(e) => setAuthEmail(e.target.value)}
-                      autoComplete="email"
-                      required
-                    />
-                  </div>
-
-                  {authMode !== 'forgot' && (
-                    <div style={{ marginBottom: '1.5rem' }}>
-                      <label htmlFor="auth-password" style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Password</label>
-                      <input 
-                        id="auth-password"
-                        type="password" 
-                        className="input-cyber" 
-                        placeholder="••••••••••••" 
-                        value={authPassword}
-                        onChange={(e) => setAuthPassword(e.target.value)}
-                        minLength={8}
-                        autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
-                        required
-                      />
-                    </div>
-                  )}
-
-                  <button type="submit" className="btn-neon" style={{ width: '100%' }} disabled={authLoading}>
-                    {authLoading ? "Please wait..." : authMode === 'signin' ? "Sign in" : authMode === 'forgot' ? "Send reset link" : "Create private account"}
-                  </button>
-
-                  {authMode === 'signin' && (
-                    <div style={{ marginTop: '0.85rem', textAlign: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => { setAuthMode('forgot'); setAuthError(null); }}
-                        style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.8rem', cursor: 'pointer', textDecoration: 'underline' }}
-                      >
-                        Forgot password?
-                      </button>
-                    </div>
-                  )}
-
-                  {authMode === 'forgot' && (
-                    <div style={{ marginTop: '0.85rem', textAlign: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => { setAuthMode('signin'); setAuthError(null); }}
-                        style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', fontSize: '0.8rem', cursor: 'pointer', textDecoration: 'underline' }}
-                      >
-                        Back to sign in
-                      </button>
-                    </div>
-                  )}
-                </form>
-              </div>
-            )}
+      <Sheet variant="full" label="Now Playing" className={styles.now} open={isMobilePlayerExpanded && !!displaySong}
+        onClose={() => setIsMobilePlayerExpanded(false)}>
+        {displaySong && <>
+          <img key={'back-' + displaySong.id} className={styles.nowBackdrop} alt="" {...trackArt(displaySong)}/>
+          <div className={styles.nowHeader} data-sheet-drag>
+            <button className={styles.icon} data-strong="true" aria-label="Close player" onClick={() => setIsMobilePlayerExpanded(false)}><ChevronDown size={28}/></button>
+            <span>{isRemoteActive ? `On ${activeDeviceName}` : 'Now playing'}</span>
+            <i aria-hidden="true"/>
           </div>
-        </div>
-      )}
-
-      {/* UP NEXT QUEUE DRAWER */}
-      {isQueueOpen && (
-        <div className={styles.queueDrawerOverlay} onClick={() => setIsQueueOpen(false)}>
-          <div role="dialog" aria-modal="true" aria-label="Play queue" className={styles.queueDrawer} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.queueHeader}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                <ListMusic size={22} style={{ color: 'var(--neon-amber)' }} />
-                <h3 className="gradient-text-flashy" style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>
-                  Next up ({displayQueue.length})
-                </h3>
+          <div className={styles.nowBody}>
+            <div className={styles.nowArt} data-playing={displayPlaying} data-sheet-drag>
+              <img key={displaySong.id} {...trackArt(displaySong)} alt="" draggable={false}/>
+            </div>
+            <div className={styles.nowMeta}>
+              <div>
+                <h2>{displaySong.title}</h2>
+                <p>{displaySong.artist}{displaySong.album ? ` · ${displaySong.album}` : ''}</p>
               </div>
-              <button className="btn-cyber-outline" style={{ padding: '0.35rem 0.6rem' }} aria-label="Close queue" onClick={() => setIsQueueOpen(false)}>
-                <X size={16} />
+              {likeButton}
+            </div>
+            <PlaybackTime mode="full" audio={audioRef} remote={remoteTime}/>
+            <div className={styles.nowControls}>
+              {shuffleButton(22)}
+              <button className={styles.icon} data-strong="true" aria-label="Previous track" onClick={prevSong}><SkipBack size={30} fill="currentColor"/></button>
+              {playButton(30)}
+              <button className={styles.icon} data-strong="true" aria-label="Next track" onClick={nextSong}><SkipForward size={30} fill="currentColor"/></button>
+              {repeatButton(22)}
+            </div>
+            <div className={styles.nowTools}>
+              <button className="btn-cyber-outline" data-on={isRemoteActive} onClick={() => { setIsMobilePlayerExpanded(false); setIsDevicesOpen(true); }}>
+                <DeviceIcon kind={activeDeviceKind} size={17}/>{isRemoteActive ? activeDeviceName : 'Devices'}
+              </button>
+              <button className="btn-cyber-outline" onClick={() => { setIsMobilePlayerExpanded(false); setIsQueueOpen(true); }}>
+                <ListMusic size={18}/>Queue{displayQueue.length > 0 && ` (${displayQueue.length})`}
               </button>
             </div>
-
-            {/* Currently Playing Card */}
-            {displaySong && (
-              <button className={styles.queuedNow} onClick={togglePlay}>
-                <img {...trackArt(displaySong)} alt="" />
-                <span><small>{isRemoteActive ? `Playing on ${activeDeviceName}` : 'Now playing'}</small><strong>{displaySong.title}</strong>{displaySong.artist}</span>
-                {displayPlaying ? <Pause size={21} fill="currentColor"/> : <Play size={21} fill="currentColor"/>}
-              </button>
-            )}
-            <div className={styles.queueList}>
-              {displayQueue.length === 0 ? (
-                <div className={styles.queueHint}>
-                  Tap the plus beside a track to add it here.
-                </div>
-              ) : displayQueue.map((item, idx) => (
-                <div key={item.id + '-' + idx} className={styles.queueRow}>
-                  <button className={styles.queuedTrack} aria-label={'Play ' + item.title} onClick={() => playQueuedTrack(idx)}>
-                    <img {...trackArt(item)} alt="" />
-                    <span><strong>{item.title}</strong>{item.artist}</span>
-                  </button>
-                  <button className={styles.btnControlIcon} aria-label="Move up" onClick={() => moveQueueItem(idx, 'up')} disabled={idx === 0}><ArrowUp size={17} /></button>
-                  <button className={styles.btnControlIcon} aria-label="Move down" onClick={() => moveQueueItem(idx, 'down')} disabled={idx === displayQueue.length - 1}><ArrowDown size={17} /></button>
-                  <button className={styles.btnControlIcon} aria-label="Remove from queue" onClick={() => removeFromQueue(idx)}><Trash2 size={17} /></button>
-                </div>
-              ))}
-            </div>
-
-            {displayQueue.length > 0 && (
-              <button 
-                className="btn-cyber-outline" 
-                style={{ width: '100%', marginTop: '1rem', fontSize: '0.8rem', color: 'var(--neon-pink)' }}
-                onClick={clearQueue}
-              >
-                Clear Queue
-              </button>
-            )}
           </div>
-        </div>
-      )}
+        </>}
+      </Sheet>
 
-      {isDevicesOpen && user && selfDevice && (
-        <DeviceConnectDrawer
+      <Sheet label="Account" open={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)}>
+        <div className={styles.head} data-sheet-drag>
+          <h2>{authMode === 'recovery' ? 'Set a new password' : user ? 'Settings' : authMode === 'signin' ? 'Sign in to Apollo' :
+            authMode === 'forgot' ? 'Reset your password' : 'Create your account'}</h2>
+          <button className={styles.close} aria-label="Close dialog" onClick={() => setIsAuthModalOpen(false)}><X size={20}/></button>
+        </div>
+
+        {user && authMode !== 'recovery' ? (
+          <div className={styles.account}>
+            <div className={styles.profile}>
+              <span>{(user.user_metadata?.username?.[0] || user.email?.[0] || 'A').toUpperCase()}</span>
+              <div><strong>{user.user_metadata?.username || user.email?.split('@')[0]}</strong><small>{user.email}</small></div>
+            </div>
+            {appearance.settings}
+            <button className={ui.setting} onClick={() => { setIsAuthModalOpen(false); setIsDevicesOpen(true); }}>
+              <MonitorSpeaker size={22}/>
+              <span>Connected devices<small>{otherDevices.length ? `${otherDevices.length + 1} online` : 'Only this one'}</small></span>
+              <ChevronRight size={19}/>
+            </button>
+            <button className={`btn-cyber-outline ${styles.btnWide} ${styles.signOut}`} onClick={handleSignOut}><LogOut size={16}/>Sign out</button>
+          </div>
+        ) : (
+          <div>
+            {!user && (authMode === 'signin' || authMode === 'signup') && (
+              <div className={styles.tabs}>
+                <button aria-pressed={authMode === 'signin'} onClick={() => changeAuthMode('signin')}>Sign in</button>
+                <button aria-pressed={authMode === 'signup'} onClick={() => changeAuthMode('signup')}>Create account</button>
+              </div>
+            )}
+            <form className={styles.form} onSubmit={authMode === 'recovery' ? handleUpdatePassword : authMode === 'signin' ? handleSignIn :
+              authMode === 'forgot' ? handleForgotPassword : handleSignUp}>
+              {authError ? <div className={styles.message} role="alert">{authError}</div> :
+                authInfo && <div className={styles.message} role="status">{authInfo}</div>}
+              {authMode === 'signup' && <label className={styles.field}>Username
+                <input type="text" className="input-cyber" autoComplete="username" value={authUsername} required
+                  onChange={event => setAuthUsername(event.target.value)}/>
+              </label>}
+              {authMode !== 'recovery' && <label className={styles.field}>Email
+                <input type="email" className="input-cyber" placeholder="you@example.com" autoComplete="email" value={authEmail} required
+                  onChange={event => setAuthEmail(event.target.value)}/>
+              </label>}
+              {authMode !== 'forgot' && <label className={styles.field}>{authMode === 'recovery' ? 'New password' : 'Password'}
+                <input type="password" className="input-cyber" value={authPassword} minLength={8} required
+                  placeholder={authMode === 'signin' ? undefined : 'At least 8 characters'}
+                  autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+                  onChange={event => setAuthPassword(event.target.value)}/>
+              </label>}
+              <button type="submit" className={`btn-neon ${styles.btnWide}`} disabled={authLoading}>
+                {authLoading ? 'Please wait…' : authMode === 'recovery' ? 'Save new password' : authMode === 'signin' ? 'Sign in' :
+                  authMode === 'forgot' ? 'Send reset link' : 'Create account'}
+              </button>
+              {authMode === 'signin' && <button type="button" className={styles.textButton} onClick={() => changeAuthMode('forgot')}>Forgot password?</button>}
+              {authMode === 'forgot' && <button type="button" className={styles.textButton} onClick={() => changeAuthMode('signin')}>Back to sign in</button>}
+            </form>
+          </div>
+        )}
+      </Sheet>
+
+      <Sheet variant="drawer" label="Play queue" open={isQueueOpen} onClose={() => setIsQueueOpen(false)}>
+        <div className={styles.head} data-sheet-drag>
+          <h2>Next up{displayQueue.length > 0 && ` (${displayQueue.length})`}</h2>
+          <button className={styles.close} aria-label="Close queue" onClick={() => setIsQueueOpen(false)}><X size={20}/></button>
+        </div>
+        {displaySong && (
+          <button className={styles.queuedNow} style={{ marginTop: 0 }} aria-label={(displayPlaying ? 'Pause ' : 'Play ') + displaySong.title} onClick={togglePlay}>
+            <img {...trackArt(displaySong)} alt=""/>
+            <span><small>{isRemoteActive ? `Playing on ${activeDeviceName}` : 'Now playing'}</small><strong>{displaySong.title}</strong>{displaySong.artist}</span>
+            <Playing moving={displayPlaying}/>
+          </button>
+        )}
+        <div className={styles.queueList} style={{ marginTop: 0 }}>
+          {displayQueue.length === 0 ? (
+            <div className={styles.queueHint}><ListMusic size={30}/>Nothing queued yet.<br/>Add a song from its options to play it next.</div>
+          ) : displayQueue.map((item, idx) => (
+            <div key={item.id + '-' + idx} className={styles.queueRow}>
+              <button className={styles.queuedTrack} aria-label={'Play ' + item.title} onClick={() => playQueuedTrack(idx)}>
+                <img {...trackArt(item)} alt="" loading="lazy"/>
+                <span><strong>{item.title}</strong>{item.artist}</span>
+              </button>
+              <button className={styles.icon} aria-label={`Move ${item.title} up`} title="Move up" onClick={() => moveQueueItem(idx, 'up')} disabled={idx === 0}><ArrowUp size={17}/></button>
+              <button className={styles.icon} aria-label={`Move ${item.title} down`} title="Move down" onClick={() => moveQueueItem(idx, 'down')} disabled={idx === displayQueue.length - 1}><ArrowDown size={17}/></button>
+              <button className={styles.icon} aria-label={`Remove ${item.title} from queue`} title="Remove" onClick={() => removeFromQueue(idx)}><X size={18}/></button>
+            </div>
+          ))}
+        </div>
+        {displayQueue.length > 0 && <button className="btn-cyber-outline" onClick={clearQueue}>Clear queue</button>}
+      </Sheet>
+
+      <Sheet variant="drawer" label="Connect to a device" open={isDevicesOpen && !!user && !!selfDevice} onClose={() => setIsDevicesOpen(false)}>
+        {selfDevice && <DeviceConnectDrawer
           selfDevice={selfDevice}
           otherDevices={otherDevices}
           activeDeviceId={activeDeviceId}
@@ -2653,59 +2369,55 @@ export default function Home() {
           onClose={() => setIsDevicesOpen(false)}
           onSelectDevice={selectDevice}
           onRenameSelf={handleRenameSelf}
-        />
-      )}
+        />}
+      </Sheet>
 
-      {songToDelete && (
-        <dialog className={ui.deleteDialog} aria-labelledby="delete-song-title"
-          aria-describedby="delete-song-description"
-          ref={node => { if (node && !node.open) node.showModal(); }}
-          onCancel={event => {
-            event.preventDefault();
-            if (!deleting) setSongToDelete(null);
-          }}>
-          <h2 id="delete-song-title">Delete song?</h2>
-          <p id="delete-song-description">
-            <strong>{songToDelete.title}</strong> will be permanently removed from your Apollo library.
-          </p>
+      <Sheet label="Delete song" className={ui.deleteDialog} open={!!songToDelete} dismissable={!deleting}
+        onClose={() => { if (!deleting) setSongToDelete(null); }}>
+        {songToDelete && <>
+          <h2>Delete song?</h2>
+          <p><strong>{songToDelete.title}</strong> will be permanently removed from your Apollo library.</p>
           {deleteError && <p className={ui.deleteError} role="alert">{deleteError}</p>}
           <div className={ui.deleteActions}>
-            <button type="button" className="btn-cyber-outline" autoFocus disabled={deleting}
-              onClick={() => setSongToDelete(null)}>Cancel</button>
+            <button type="button" className="btn-cyber-outline" autoFocus disabled={deleting} onClick={() => setSongToDelete(null)}>Cancel</button>
             <button type="button" className={ui.deleteButton} disabled={deleting}
               onClick={() => void confirmDeleteSong()}>{deleting ? 'Deleting…' : 'Delete song'}</button>
           </div>
-        </dialog>
-      )}
+        </>}
+      </Sheet>
 
-      {isPlaylistModalOpen && (
-        <dialog className={ui.editor} aria-label="Playlist editor" onCancel={() => setIsPlaylistModalOpen(false)}
-          ref={node => { if (node && !node.open) node.showModal(); }}>
-          <div><h2>{editingList ? 'Edit playlist' : 'New playlist'}</h2>
-            <button aria-label="Close playlist editor" onClick={() => setIsPlaylistModalOpen(false)}><X/></button>
-          </div>
-          <input className="input-cyber" aria-label="Playlist name" placeholder="Playlist name" maxLength={65}
-            value={newPlaylistName} onChange={event => setNewPlaylistName(event.target.value)} />
-          <small>Saved on this device for your account.</small>
-          <input className="input-cyber" aria-label="Filter songs" placeholder="Find tracks to add"
-            value={playlistQuery} onChange={event => setPlaylistQuery(event.target.value)}/>
-          <section>
-            {songs.filter(track => !playlistQuery || matchesSong(track, playlistQuery)).map(track =>
-              <button key={track.id} aria-pressed={selection.includes(track.id)}
-                onClick={() => setSelection(ids => ids.includes(track.id) ? ids.filter(id => id !== track.id) : [...ids, track.id])}>
-                <img {...trackArt(track)} alt="" loading="lazy"/><span>{track.title}<small>{track.artist}</small></span>
-                {selection.includes(track.id) ? <Check size={18}/> : <Plus size={18}/>}
-              </button>)}
-          </section>
-          <button className="btn-neon" disabled={!newPlaylistName.trim()} onClick={savePlaylist}>
-            Save playlist · {selection.length} {selection.length === 1 ? 'track' : 'tracks'}
-          </button>
-        </dialog>
-      )}
+      <Sheet label="Playlist editor" className={ui.editor} open={isPlaylistModalOpen} dismissable={false} onClose={() => setIsPlaylistModalOpen(false)}>
+        <div className={styles.head}>
+          <h2>{editingList ? 'Edit playlist' : 'New playlist'}</h2>
+          <button className={styles.close} aria-label="Close playlist editor" onClick={() => setIsPlaylistModalOpen(false)}><X size={20}/></button>
+        </div>
+        <label className={styles.field}>Name
+          <input className="input-cyber" maxLength={65} value={newPlaylistName} onChange={event => setNewPlaylistName(event.target.value)}/>
+        </label>
+        <input className="input-cyber" type="search" aria-label="Filter songs" placeholder="Find tracks to add"
+          value={playlistQuery} onChange={event => setPlaylistQuery(event.target.value)}/>
+        <section>
+          {songs.filter(track => !playlistQuery || matchesSong(track, playlistQuery)).map(track => {
+            const chosen = selection.includes(track.id);
+            return <button key={track.id} aria-pressed={chosen}
+              onClick={() => setSelection(ids => ids.includes(track.id) ? ids.filter(id => id !== track.id) : [...ids, track.id])}>
+              <img {...trackArt(track)} alt="" loading="lazy"/><span>{track.title}<small>{track.artist}</small></span>
+              <i>{chosen ? <Check size={15} strokeWidth={3}/> : <Plus size={15}/>}</i>
+            </button>;
+          })}
+        </section>
+        <button className="btn-neon" disabled={!newPlaylistName.trim()} onClick={savePlaylist}>
+          Save playlist ({selection.length} {selection.length === 1 ? 'track' : 'tracks'})
+        </button>
+        <footer>
+          <small>Playlists are saved on this device.</small>
+          {editingList && <button onClick={deletePlaylist}>{confirmingDelete ? 'Tap again to delete' : 'Delete playlist'}</button>}
+        </footer>
+      </Sheet>
 
-      {/* Upload Modal */}
-      {isModalOpen && user && (
-        <UploadModal 
+      <Sheet label="Add music" open={isModalOpen && !!user} dismissable={false}
+        onClose={() => { setIsModalOpen(false); setDroppedFiles([]); }}>
+        {user && <UploadModal
           onSearch={() => {
             setIsModalOpen(false);
             setSearchQuery('');
@@ -2717,14 +2429,17 @@ export default function Home() {
           onClose={() => {
             setIsModalOpen(false);
             setDroppedFiles([]);
-          }} 
-          onSuccess={() => {
+          }}
+          onSuccess={(added, failed) => {
             setIsModalOpen(false);
             setDroppedFiles([]);
             fetchSongs();
-          }} 
-        />
-      )}
+            setNotice(`Added ${added} ${added === 1 ? 'track' : 'tracks'}.` + (failed ? ` ${failed} couldn’t be uploaded. Try adding ${failed === 1 ? 'it' : 'them'} again.` : ''));
+          }}
+        />}
+      </Sheet>
+
+      {appearance.chooser}
 
       <audio 
         ref={audioRef}
@@ -2772,9 +2487,12 @@ function UploadModal({
   apifyConnected: boolean,
   user: any,
   onClose: () => void, 
-  onSuccess: () => void 
+  onSuccess: (added: number, failed: number) => void 
 }) {
   const [isUploading, setIsUploading] = useState(false);
+  const [error, setError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+  const coverInput = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>(initialFiles);
   const [cover, setCover] = useState<File | null>(null);
   const [isDropzoneActive, setIsDropzoneActive] = useState(false);
@@ -2845,19 +2563,19 @@ function UploadModal({
     const formData = new FormData(e.currentTarget);
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData.user || authData.user.id !== user.id) {
-      alert("Your session has expired. Please sign in again before uploading.");
-      onClose();
+      setError('Your session has expired. Sign in again to upload.');
       return;
     }
-    if (files.length === 0) return alert("Please select one or more audio files (.mp3 / .wav)");
-    
+    if (files.length === 0) return;
+
     const globalTitle = formData.get('title') as string;
     const globalArtist = formData.get('artist') as string;
     const globalAlbum = formData.get('album') as string;
     const globalYear = formData.get('year') as string;
 
+    setError('');
     setIsUploading(true);
-    setUploadProgress({ completed: 0, total: parsedTracks.length, currentName: "Initializing batch engine..." });
+    setUploadProgress({ completed: 0, total: parsedTracks.length, currentName: '' });
 
     try {
       let globalCoverUrl = null;
@@ -2885,8 +2603,7 @@ function UploadModal({
             .upload(musicPath, item.file, { upsert: true });
             
           if (musicError) {
-            console.error(`Error uploading file ${item.title}:`, musicError);
-            return null;
+            throw musicError;
           }
           
           let trackCoverUrl = globalCoverUrl;
@@ -2974,217 +2691,91 @@ function UploadModal({
         }
       }
 
-      onSuccess();
+      onSuccess(validResults.length, parsedTracks.length - validResults.length);
     } catch (err: any) {
       console.error("Batch upload error:", err);
-      const msg = err?.message || err?.error_description || JSON.stringify(err);
-      alert(`Batch upload encountered an issue: ${msg}`);
+      setError(err?.message || err?.error_description || 'The upload stopped. Check your connection and try again.');
     } finally {
       setIsUploading(false);
     }
   };
 
-  return (
-    <div className={styles.modalBackdrop}>
-      <div role="dialog" aria-modal="true" aria-label="Add music" className={styles.modalWindow}>
-        <div className={styles.modalHead}>
-          <h3 className="gradient-text-flashy">
-            {files.length > 1 ? `Add ${files.length} tracks` : "Add music"}
-          </h3>
-          <button aria-label="Close dialog" className="btn-cyber-outline" style={{ padding: '0.4rem' }} onClick={onClose}>
-            <X size={18} />
-          </button>
-        </div>
-        
-        {!files.length && <button className={styles.addSearch} onClick={onSearch}>
-          <Search size={22} />
-          <span>Search for a song<small>Find it in your library or on YouTube</small></span>
-        </button>}
-        <details className={styles.addLink}>
-          <summary>Import a YouTube link</summary>
-          <YouTubeImport apifyConnected={apifyConnected} disabled={isUploading} onImport={(file) => setFiles([file])} />
-        </details>
-        <form onSubmit={handleUpload}>
-          <div 
-            className={`${styles.dropzoneCyber} ${isDropzoneActive ? styles.dropzoneActive : ''}`} 
-            role="button" tabIndex={0}
-            onKeyDown={event => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                document.getElementById('musicFileInput')?.click();
-              }
-            }}
-            onClick={() => document.getElementById('musicFileInput')?.click()}
-            onDragOver={(e) => { e.preventDefault(); setIsDropzoneActive(true); }}
-            onDragLeave={() => setIsDropzoneActive(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDropzoneActive(false);
-              if (e.dataTransfer.files) {
-                const dropped = Array.from(e.dataTransfer.files).filter(f => 
-                  f.type.startsWith('audio/') || /\.(mp3|wav|flac|m4a|ogg|aac)$/i.test(f.name)
-                );
-                if (dropped.length > 0) setFiles(dropped);
-              }
-            }}
-          >
-            <Music size={36} style={{ color: 'var(--neon-cyan)', margin: '0 auto 0.75rem' }} />
-            <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-              {files.length > 0 
-                ? `${files.length} ${files.length === 1 ? "file" : "files"} selected`
-                : "Choose audio files"}
-            </div>
-            <input 
-              id="musicFileInput"
-              type="file" 
-              accept="audio/*" 
-              multiple
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                if (e.target.files) {
-                  setFiles(Array.from(e.target.files));
-                }
-              }}
-              required={files.length === 0}
-            />
-          </div>
-
-          {files.length > 0 && <>
-          {isParsingMetadata ? (
-            <div style={{ padding: '0.85rem', textAlign: 'center', color: 'var(--neon-cyan)', fontSize: '0.85rem', marginBottom: '1rem' }}>
-              <div className="animate-spin-slow" style={{ display: 'inline-block', marginRight: '0.5rem' }}>
-                <Sparkles size={16} />
-              </div>
-              Extracting track names & embedded cover artwork...
-            </div>
-          ) : parsedTracks.length > 0 && (
-            <div style={{ marginBottom: '1.2rem', maxHeight: '180px', overflowY: 'auto', background: 'var(--bg-deep)', padding: '0.75rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--line)' }}>
-              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--neon-pink)', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Detected Tracks ({parsedTracks.length} Songs)
-              </div>
-              {parsedTracks.map((item, idx) => (
-                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.4rem 0', borderBottom: idx < parsedTracks.length - 1 ? '1px solid var(--line)' : 'none' }}>
-                  {item.coverPreviewUrl ? (
-                    <img src={item.coverPreviewUrl} alt="Cover" style={{ width: '36px', height: '36px', borderRadius: '6px', objectFit: 'cover' }} />
-                  ) : (
-                    <div style={{ width: '36px', height: '36px', borderRadius: '6px', background: 'var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Music size={18} style={{ color: 'var(--text-muted)' }} />
-                    </div>
-                  )}
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {item.title}
-                    </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {item.artist || 'Unknown Artist'} {item.album ? `• ${item.album}` : ''}
-                    </div>
-                  </div>
-                  {item.coverBlob && (
-                    <span style={{ fontSize: '0.65rem', background: 'var(--accent-glow)', color: 'var(--neon-cyan)', padding: '0.15rem 0.45rem', borderRadius: '10px', border: '1px solid var(--border-neon)' }}>
-                      Own Cover
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div style={{ marginBottom: '1.2rem' }}>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>
-              Album Cover Art (Optional)
-            </label>
-            <div className={styles.dropzoneCyber} style={{ padding: '1rem' }} onClick={() => document.getElementById('coverFileInput')?.click()}>
-              <ImageIcon size={22} style={{ color: 'var(--neon-pink)', margin: '0 auto 0.4rem' }} />
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                {cover ? cover.name : "Choose cover artwork"}
-              </div>
-              <input 
-                id="coverFileInput"
-                type="file" 
-                accept="image/*" 
-                style={{ display: 'none' }}
-                onChange={(e) => setCover(e.target.files?.[0] || null)}
-              />
-            </div>
-          </div>
-
-          {files.length <= 1 && (
-            <div style={{ marginBottom: '1rem' }}>
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Title</label>
-              <input 
-                name="title" 
-                className="input-cyber" 
-                placeholder="Song Title" 
-                required={files.length === 1}
-                key={parsedTracks[0]?.title}
-                defaultValue={parsedTracks[0]?.title || ""}
-              />
-            </div>
-          )}
-          
-          <div style={{ marginBottom: '1rem' }}>
-            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Artist</label>
-            <input 
-              name="artist" 
-              className="input-cyber" 
-              placeholder={files.length > 1 ? "Keep original artists" : "Artist name"}
-              key={parsedTracks[0]?.artist}
-              defaultValue={files.length === 1 && parsedTracks[0]?.artist !== "Unknown Artist" ? parsedTracks[0]?.artist : ""}
-            />
-          </div>
-
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
-            <div style={{ flex: 1 }}>
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Album / Era</label>
-              <input 
-                name="album" 
-                className="input-cyber" 
-                placeholder="Album name"
-                key={parsedTracks[0]?.album}
-                defaultValue={files.length === 1 ? parsedTracks[0]?.album : ""}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.4rem', textTransform: 'uppercase' }}>Year</label>
-              <input 
-                name="year" 
-                type="number" 
-                className="input-cyber" 
-                placeholder="Year"
-                key={parsedTracks[0]?.year}
-                defaultValue={files.length === 1 ? parsedTracks[0]?.year ?? "" : ""}
-              />
-            </div>
-          </div>
-
-          {/* LIVE BATCH UPLOAD PROGRESS BAR */}
-          {isUploading && uploadProgress.total > 0 && (
-            <div style={{ marginBottom: '1.2rem', padding: '1rem', background: 'var(--accent-glow)', borderRadius: 'var(--radius-md)', border: '1px solid var(--neon-cyan)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
-                <span>Uploading Tracks ({uploadProgress.completed} / {uploadProgress.total})</span>
-                <span style={{ color: 'var(--neon-pink)' }}>{Math.round((uploadProgress.completed / uploadProgress.total) * 100)}%</span>
-              </div>
-              
-              <div className={styles.progressTrackCyber} style={{ height: '8px', marginBottom: '0.5rem' }}>
-                <div 
-                  className={styles.progressFillCyber} 
-                  style={{ width: `${Math.round((uploadProgress.completed / uploadProgress.total) * 100)}%`, transition: 'width 0.2s ease' }}
-                ></div>
-              </div>
-              
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                Uploading: <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{uploadProgress.currentName}</span>
-              </div>
-            </div>
-          )}
-
-          <button type="submit" className="btn-neon" style={{ width: '100%' }} disabled={isUploading || isParsingMetadata || parsedTracks.length === 0}>
-            {isUploading ? `Uploading ${uploadProgress.completed} / ${uploadProgress.total} Tracks (${Math.round((uploadProgress.completed / (uploadProgress.total || 1)) * 100)}%)` : files.length > 1 ? `Upload ${files.length} Tracks (Full Album)` : "Add to Apollo Library"}
-          </button>
-          </>}
-        </form>
-      </div>
+  const percent = Math.round((uploadProgress.completed / (uploadProgress.total || 1)) * 100);
+  const first = files.length === 1 ? parsedTracks[0] : undefined;
+  return <>
+    <div className={styles.head}>
+      <h2>{files.length > 1 ? `Add ${files.length} tracks` : 'Add music'}</h2>
+      <button className={styles.close} aria-label="Close dialog" onClick={onClose}><X size={20}/></button>
     </div>
-  );
-}
+    <div>
+      {!files.length && <button className={styles.addSearch} onClick={onSearch}>
+        <Search size={22}/>
+        <span>Search for a song<small>Find it in your library or on YouTube</small></span>
+      </button>}
+      {/* Stays mounted after an import: it holds the download link for the finished MP3. */}
+      <details className={styles.addLink}>
+        <summary>Import a YouTube link</summary>
+        <YouTubeImport apifyConnected={apifyConnected} disabled={isUploading} onImport={(file) => setFiles([file])}/>
+      </details>
+      <form className={styles.form} onSubmit={handleUpload}>
+        <input ref={fileInput} type="file" accept="audio/*" multiple hidden onChange={event => {
+          if (event.target.files?.length) setFiles(Array.from(event.target.files));
+        }}/>
+        <button type="button" className={styles.dropzone} data-active={isDropzoneActive} data-compact={files.length > 0} disabled={isUploading}
+          onClick={() => fileInput.current?.click()}
+          onDragOver={event => { event.preventDefault(); setIsDropzoneActive(true); }}
+          onDragLeave={() => setIsDropzoneActive(false)}
+          onDrop={event => {
+            event.preventDefault();
+            setIsDropzoneActive(false);
+            const dropped = Array.from(event.dataTransfer.files).filter(file =>
+              file.type.startsWith('audio/') || /\.(mp3|wav|flac|m4a|ogg|aac)$/i.test(file.name));
+            if (dropped.length > 0) setFiles(dropped);
+          }}>
+          <Music size={files.length ? 18 : 30}/>
+          {files.length > 0 ? 'Choose different files' : <span>Choose audio files<br/><small>MP3, FLAC, M4A, WAV or OGG</small></span>}
+        </button>
 
+        {files.length > 0 && <>
+          {isParsingMetadata ? <div className={styles.message} role="status">Reading track names and covers…</div> :
+            parsedTracks.length > 0 && <div className={styles.found}>
+              {parsedTracks.map((item, index) => <div key={index}>
+                {item.coverPreviewUrl ? <img src={item.coverPreviewUrl} alt=""/> : <i><Music size={17}/></i>}
+                <span><strong>{item.title}</strong><small>{item.artist || 'Unknown Artist'}{item.album ? ` · ${item.album}` : ''}</small></span>
+              </div>)}
+            </div>}
+
+          {files.length === 1 && <label className={styles.field}>Title
+            <input name="title" className="input-cyber" required key={first?.title} defaultValue={first?.title || ''}/>
+          </label>}
+          <label className={styles.field}>Artist
+            <input name="artist" className="input-cyber" placeholder={files.length > 1 ? 'Keep each track’s artist' : undefined}
+              key={first?.artist} defaultValue={first && first.artist !== 'Unknown Artist' ? first.artist : ''}/>
+          </label>
+          <div className={styles.pair}>
+            <label className={styles.field}>Album
+              <input name="album" className="input-cyber" key={first?.album} defaultValue={first?.album ?? ''}/>
+            </label>
+            <label className={styles.field}>Year
+              <input name="year" type="number" inputMode="numeric" className="input-cyber" key={first?.year} defaultValue={first?.year ?? ''}/>
+            </label>
+          </div>
+          <input ref={coverInput} type="file" accept="image/*" hidden onChange={event => setCover(event.target.files?.[0] || null)}/>
+          <button type="button" className={styles.dropzone} data-compact="true" disabled={isUploading} onClick={() => coverInput.current?.click()}>
+            <ImageIcon size={18}/>{cover ? cover.name : 'Choose a cover (optional)'}
+          </button>
+
+          {isUploading && uploadProgress.total > 0 && <div className={styles.progress} role="progressbar" aria-label="Upload progress"
+            aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+            <div><strong>{uploadProgress.currentName || 'Starting upload…'}</strong><span>{uploadProgress.completed} of {uploadProgress.total}</span></div>
+            <div className={styles.bar}><div style={{ transform: `scaleX(${percent / 100})` }}/></div>
+          </div>}
+          {error && <div className={styles.message} role="alert">{error}</div>}
+          <button type="submit" className={`btn-neon ${styles.btnWide}`} disabled={isUploading || isParsingMetadata || parsedTracks.length === 0}>
+            {isUploading ? 'Uploading…' : files.length > 1 ? `Add ${files.length} tracks` : 'Add to library'}
+          </button>
+        </>}
+      </form>
+    </div>
+  </>;
+}

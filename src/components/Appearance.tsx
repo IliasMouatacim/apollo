@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, X } from 'lucide-react';
-import { defaultDesign, designs, savedDesign, type Design } from '@/lib/appearance';
+import { defaultDesign, designCache, designs, savedDesign, type Design } from '@/lib/appearance';
 import { supabase } from '@/lib/supabase';
 import ui from './Appearance.module.css';
 
 // Start with the signed-in session. Recheck on return from another device,
 // and discard reads from before a save or an account change.
-export function useAppearance(id: string | null, metadata: unknown) {
+export function useAppearance(id: string | null, metadata: unknown, ready: boolean) {
   const cached = savedDesign(metadata);
   const [remote, setRemote] = useState<{ id: string; design?: Design }>();
   const [editing, setEditing] = useState<string>();
@@ -46,7 +46,13 @@ export function useAppearance(id: string | null, metadata: unknown) {
   const firstVisit = !!id && checked && !saved && dismissed !== id;
 
   useLayoutEffect(() => {
+    // Until the session is known, keep what the layout's script painted.
+    if (!ready) return;
     document.documentElement.dataset.design = design;
+    try {
+      if (id) localStorage.setItem(designCache, design);
+      else localStorage.removeItem(designCache);
+    } catch { /* Storage can be unavailable in private browsing. */ }
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', designs[design].header);
     for (const link of document.querySelectorAll('link[rel="apple-touch-icon"], link[rel="icon"]')) {
       link.setAttribute('href', '/brands/' + design + '.png');
@@ -54,7 +60,7 @@ export function useAppearance(id: string | null, metadata: unknown) {
       link.setAttribute('sizes', '512x512');
     }
     document.querySelector('link[rel="manifest"]')?.setAttribute('href', '/manifest/' + design);
-  }, [design]);
+  }, [design, id, ready]);
 
   function close() {
     setEditing(undefined);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { interpolatePosition } from '@/lib/device-connect';
 import styles from './PlaybackTime.module.css';
 
@@ -24,6 +24,9 @@ export default function PlaybackTime({ audio, mode, remote }: {
   remote?: RemotePlaybackTime;
 }) {
   const [time, setTime] = useState({ position: 0, duration: 0 });
+  // While dragging, only the slider moves. The track jumps once, on release.
+  const [scrub, setScrub] = useState<number | null>(null);
+  const dragging = useRef(false);
   const isRemote = Boolean(remote);
 
   useEffect(() => {
@@ -64,25 +67,34 @@ export default function PlaybackTime({ audio, mode, remote }: {
     };
   }, [remote?.positionSec, remote?.durationSec, remote?.isPlaying, remote?.updatedAt, isRemote]);
 
-  const { position, duration } = time;
+  function seek(seconds: number) {
+    if (remote) remote.onSeek(seconds);
+    else if (audio.current) audio.current.currentTime = seconds;
+    else return;
+    setTime(current => ({ ...current, position: seconds }));
+  }
+  function release() {
+    if (!dragging.current) return;
+    dragging.current = false;
+    if (scrub !== null) seek(scrub);
+    setScrub(null);
+  }
+
+  const { duration } = time;
+  const position = Math.min(scrub ?? time.position, duration || 0);
   const percent = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
-  if (mode === 'mini') return <div className={styles.mini} aria-hidden="true"><div style={{ width: percent + '%' }} /></div>;
+  if (mode === 'mini') return <div className={styles.mini} aria-hidden="true"><div style={{ transform: `scaleX(${percent / 100})` }} /></div>;
 
   return <div className={styles[mode]}>
     <span>{clock(position)}</span>
-    <input aria-label="Seek in track" type="range" min="0" max={duration} step="0.1" value={Math.min(position, duration || 0)}
+    <input className={styles.range} aria-label="Seek in track" type="range" min="0" max={duration} step="0.1" value={position}
       aria-valuetext={clock(position) + ' of ' + clock(duration)} disabled={!duration}
       style={{ '--elapsed': percent + '%' } as React.CSSProperties}
+      onPointerDown={() => { dragging.current = true; }} onPointerUp={release} onPointerCancel={release} onBlur={release}
       onChange={event => {
         const seconds = Number(event.target.value);
-        if (remote) {
-          setTime({ duration, position: seconds });
-          remote.onSeek(seconds);
-          return;
-        }
-        if (!audio.current) return;
-        audio.current.currentTime = seconds;
-        setTime({ duration, position: seconds });
+        if (dragging.current) setScrub(seconds);
+        else seek(seconds);
       }} />
     <span>{clock(duration)}</span>
   </div>;

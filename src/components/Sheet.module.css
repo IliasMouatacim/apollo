@@ -1,0 +1,51 @@
+.sheet {
+  border: 1px solid var(--line); background: var(--bg-surface); color: var(--text-primary);
+  overscroll-behavior: contain; opacity: 0; transform: var(--away);
+  transition: transform .32s var(--ease), opacity .22s ease, overlay .32s allow-discrete, display .32s allow-discrete;
+}
+.sheet[open] { opacity: 1; transform: none; }
+.sheet::backdrop {
+  background: #04050799; opacity: 0;
+  transition: opacity .28s ease, overlay .32s allow-discrete, display .32s allow-discrete;
+}
+.sheet[open]::backdrop { opacity: 1; }
+@starting-style {
+  .sheet[open] { opacity: 0; transform: var(--away); }
+  .sheet[open]::backdrop { opacity: 0; }
+}
+.sheet [data-sheet-drag] { touch-action: none; }
+
+.modal {
+  --away: translateY(14px) scale(.97);
+  width: min(500px, calc(100% - 32px)); max-height: min(88dvh, 860px); margin: auto; padding: 28px;
+  border-radius: var(--panel-radius); overflow-y: auto; overflow-wrap: anywhere; box-shadow: 0 24px 80px #0007;
+}
+.drawer {
+  --away: translateX(100%);
+  width: min(440px, 100%); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto;
+  padding: max(24px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  border-width: 0 0 0 1px; overflow-y: auto; box-shadow: -20px 0 70px #0006;
+}
+.drawer[open] { display: flex; flex-direction: column; gap: 16px; }
+.full {
+  --away: translateY(100%);
+  inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; border: 0; background: var(--bg-deep);
+}
+/* Slide only: fading a full screen shows the page through it. */
+.full, .drawer { opacity: 1; }
+@starting-style { .full[open], .drawer[open] { opacity: 1; } }
+
+@media (max-width: 768px) {
+  .modal, .drawer {
+    --away: translateY(100%); opacity: 1;
+    width: 100%; max-width: none; height: fit-content; max-height: 90dvh; margin: auto 0 0;
+    padding: 26px 20px calc(24px + env(safe-area-inset-bottom)); border-width: 1px 0 0;
+    border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+  }
+  .drawer { min-height: 46dvh; }
+  .modal::before, .drawer::before {
+    content: ''; position: absolute; top: 9px; left: 50%; width: 36px; height: 4px; margin-left: -18px;
+    border-radius: 4px; background: var(--line);
+  }
+  @starting-style { .modal[open], .drawer[open] { opacity: 1; } }
+}
