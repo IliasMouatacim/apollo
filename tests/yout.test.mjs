@@ -52,6 +52,7 @@ test('Apify queues an MP3 with a small source, reports progress, downloads, and 
       assert.equal(target.searchParams.get('maxTotalChargeUsd'), '0.50');
       assert.deepEqual(JSON.parse(init.body), {
         videos: [{ url }], preferredFormat: 'mp3', preferredQuality: '144p', storeInKVStore: true,
+        transcriptionAndSubtitle: 'NONE',
       });
       return Response.json({ data: { id: runId, status: 'READY' } }, { status: 201 });
     }
