@@ -53,8 +53,11 @@ jobs:
 
       - name: Package Apollo.ipa
         run: |
+          app=ios-app/ios/App/build/Build/Products/Release-iphoneos/App.app
+          # The lock screen shortcuts live here. Without them the build is not worth publishing.
+          test -f "$app/PlugIns/ApolloWidgets.appex/ApolloWidgets"
           mkdir -p dist/Payload
-          cp -R ios-app/ios/App/build/Build/Products/Release-iphoneos/App.app dist/Payload/
+          cp -R "$app" dist/Payload/
           cd dist && zip -qry Apollo.ipa Payload && ls -lh Apollo.ipa
 
       - uses: actions/upload-artifact@v4
@@ -63,10 +66,11 @@ jobs:
           path: dist/Apollo.ipa
 
       - name: Publish to the ios-latest release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Apollo for iPhone, build ${{ github.run_number }}. Install with SideStore: open SideStore, tap +, pick Apollo.ipa."
+          notes="Apollo for iPhone, build ${{ github.run_number }}. Install with SideStore: open SideStore, tap +, pick Apollo.ipa. If it asks about app extensions, keep them: they are the lock screen shortcuts."
           if gh release view ios-latest >/dev/null 2>&1; then
             gh release upload ios-latest dist/Apollo.ipa --clobber
             gh release edit ios-latest --notes "$notes"

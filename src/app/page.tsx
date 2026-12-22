@@ -1994,6 +1994,32 @@ export default function Home() {
     setActivePlaylistId(playlist);
     setActiveTab(tab);
   }
+  // The iPhone app's lock screen shortcuts. It asks again until this answers true.
+  const openShortcutRef = useRef<(screen: string) => boolean>(() => false);
+  openShortcutRef.current = screen => {
+    if (loading) return false;
+    setIsMobilePlayerExpanded(false);
+    setIsQueueOpen(false);
+    setIsDevicesOpen(false);
+    if (!user) showAccount();
+    else {
+      setIsAuthModalOpen(false);
+      if (screen === 'search') focusSearch();
+      if (screen === 'favorites') switchLibrary('favorites');
+      if (screen === 'mix') {
+        switchLibrary('mix');
+        const inMix = mixOrder && mix.some(song => song.id === displaySong?.id);
+        if (!inMix || !displayPlaying) playDailyMix(false);
+      }
+    }
+    return true;
+  };
+  useEffect(() => {
+    const host = window as Window & { apolloOpen?: (screen: string) => boolean };
+    host.apolloOpen = screen => openShortcutRef.current(screen);
+    return () => { delete host.apolloOpen; };
+  }, []);
+
   function goHome() {
     switchLibrary('home');
     setSortBy('newest');

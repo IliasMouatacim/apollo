@@ -8,13 +8,18 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
 
         window = UIWindow(windowScene: windowScene)
-        window?.rootViewController = CAPBridgeViewController()
+        let controller = CAPBridgeViewController()
+        window?.rootViewController = controller
         window?.makeKeyAndVisible()
+
+        ApolloRouter.shared.open(connectionOptions.urlContexts.map(\.url))
+        ApolloRouter.shared.attach(controller)
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        ApolloRouter.shared.open(URLContexts.map(\.url))
         SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
     }
 
