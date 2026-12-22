@@ -29,6 +29,7 @@ import {
 import { usePlaylists, PlaylistGoneError } from '@/lib/use-playlists';
 import { DEFAULT_PLAYLIST_COLOR } from '@/lib/playlists';
 import { useConnectChannel } from '@/lib/use-connect-channel';
+import { shortTitle } from '@/lib/song-title';
 import { resolveMedia } from '@/lib/private-media';
 import {
   PRELOAD_LEAD_SECONDS,
@@ -2010,6 +2011,17 @@ export default function Home() {
     isBuffering: remoteState.isBuffering,
     onSeek: handleRemoteSeek,
   } : undefined;
+  const nowTitle = displaySong ? shortTitle(displaySong.title, displaySong.artist) : '';
+  const upcomingNote = displayRepeat === 'track' ? 'This song is on repeat.'
+    : !displayQueue.length && displayShuffle ? 'Shuffle is on. The next song is a surprise.' : '';
+  // The queue plays first. Without one, the current list carries on; another device's list isn't known here.
+  const upcoming = useMemo(() => {
+    if (displayQueue.length) return displayQueue.slice(0, 3);
+    const at = isRemoteActive ? -1 : playingList.findIndex(track => track.id === currentSong?.id);
+    if (at < 0) return [];
+    const rest = repeatMode === 'all' ? [...playingList.slice(at + 1), ...playingList.slice(0, at)] : playingList.slice(at + 1);
+    return rest.slice(0, 3);
+  }, [displayQueue, isRemoteActive, playingList, currentSong?.id, repeatMode]);
   const displayLiked = !!displaySong && favorites.has(displaySong.id);
   const likeButton = displaySong && <button className={styles.icon} aria-pressed={displayLiked}
     aria-label={displayLiked ? 'Remove from favorites' : 'Add to favorites'} title={displayLiked ? 'Remove from favorites' : 'Add to favorites'}
@@ -2261,7 +2273,7 @@ export default function Home() {
       <Sheet variant="full" label="Now Playing" className={styles.now} open={isMobilePlayerExpanded && !!displaySong}
         onClose={() => setIsMobilePlayerExpanded(false)}>
         {displaySong && <>
-          <img key={'back-' + displaySong.id} className={styles.nowBackdrop} alt="" {...trackArt(displaySong)}/>
+          <div className={styles.nowBackdrop} aria-hidden="true"><img key={displaySong.id} alt="" {...trackArt(displaySong)}/></div>
           <div className={styles.nowHeader} data-sheet-drag>
             <button className={styles.icon} data-strong="true" aria-label="Close player" onClick={() => setIsMobilePlayerExpanded(false)}><ChevronDown size={28}/></button>
             <span>{isRemoteActive ? `On ${activeDeviceName}` : 'Now playing'}</span>
@@ -2269,30 +2281,42 @@ export default function Home() {
           </div>
           <div className={styles.nowBody}>
             <div className={styles.nowArt} data-playing={displayPlaying} data-sheet-drag>
-              <img key={displaySong.id} {...trackArt(displaySong)} alt="" draggable={false}/>
+              <div className={styles.disc} aria-hidden="true"><div><img key={displaySong.id} {...trackArt(displaySong)} alt=""/></div></div>
+              <img className={styles.sleeve} key={displaySong.id} {...trackArt(displaySong)} alt="" draggable={false}/>
             </div>
-            <div className={styles.nowMeta}>
-              <div>
-                <h2>{displaySong.title}</h2>
-                <p>{displaySong.artist}{displaySong.album ? ` · ${displaySong.album}` : ''}</p>
+            <div className={styles.nowSide}>
+              <div className={styles.nowMeta}>
+                <div>
+                  <h2 title={displaySong.title} data-size={nowTitle.length > 44 ? 'small' : nowTitle.length > 20 ? 'medium' : 'large'}>{nowTitle}</h2>
+                  <p>{displaySong.artist}{displaySong.album ? `, ${displaySong.album}` : ''}</p>
+                </div>
+                {likeButton}
               </div>
-              {likeButton}
-            </div>
-            <PlaybackTime mode="full" audio={audioRef} remote={remoteTime}/>
-            <div className={styles.nowControls}>
-              {shuffleButton(22)}
-              <button className={styles.icon} data-strong="true" aria-label="Previous track" onClick={prevSong}><SkipBack size={30} fill="currentColor"/></button>
-              {playButton(30)}
-              <button className={styles.icon} data-strong="true" aria-label="Next track" onClick={nextSong}><SkipForward size={30} fill="currentColor"/></button>
-              {repeatButton(22)}
-            </div>
-            <div className={styles.nowTools}>
-              <button className="btn-cyber-outline" data-on={isRemoteActive} onClick={() => { setIsMobilePlayerExpanded(false); setIsDevicesOpen(true); }}>
-                <DeviceIcon kind={activeDeviceKind} size={17}/>{isRemoteActive ? activeDeviceName : 'Devices'}
-              </button>
-              <button className="btn-cyber-outline" onClick={() => { setIsMobilePlayerExpanded(false); setIsQueueOpen(true); }}>
-                <ListMusic size={18}/>Queue{displayQueue.length > 0 && ` (${displayQueue.length})`}
-              </button>
+              <PlaybackTime mode="full" audio={audioRef} remote={remoteTime}/>
+              <div className={styles.nowControls}>
+                {shuffleButton(22)}
+                <button className={styles.icon} data-strong="true" aria-label="Previous track" onClick={prevSong}><SkipBack size={30} fill="currentColor"/></button>
+                {playButton(30)}
+                <button className={styles.icon} data-strong="true" aria-label="Next track" onClick={nextSong}><SkipForward size={30} fill="currentColor"/></button>
+                {repeatButton(22)}
+                <Volume value={displayVolume} onChange={handleVolumeChange} className={styles.nowVolume} buttonClass={styles.icon}/>
+              </div>
+              <div className={styles.nowTools}>
+                <button className="btn-cyber-outline" data-on={isRemoteActive} onClick={() => { setIsMobilePlayerExpanded(false); setIsDevicesOpen(true); }}>
+                  <DeviceIcon kind={activeDeviceKind} size={17}/>{isRemoteActive ? activeDeviceName : 'Devices'}
+                </button>
+                <button className="btn-cyber-outline" onClick={() => { setIsMobilePlayerExpanded(false); setIsQueueOpen(true); }}>
+                  <ListMusic size={18}/>Queue{displayQueue.length > 0 && ` (${displayQueue.length})`}
+                </button>
+              </div>
+              {(upcoming.length > 0 || upcomingNote) && <section className={styles.nowNext} aria-label="Up next">
+                <h3>Up next</h3>
+                {upcomingNote ? <p>{upcomingNote}</p> : upcoming.map((track, index) => <button key={index + track.id}
+                  aria-label={`Play ${track.title}`} onClick={() => (displayQueue.length ? playQueuedTrack(index) : playSong(track))}>
+                  <img {...trackArt(track)} alt=""/>
+                  <span><strong>{shortTitle(track.title, track.artist)}</strong>{track.artist}</span>
+                </button>)}
+              </section>}
             </div>
           </div>
         </>}
