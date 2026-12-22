@@ -5,7 +5,10 @@ import {
   TAB_ID_KEY,
   DEVICE_NAME_KEY,
   PlaybackPublisher,
+  acceptRemote,
+  bestClockOffset,
   browserIdOf,
+  changeRemote,
   clampVolume,
   createTabDevice,
   detectDeviceInfo,
@@ -216,4 +219,46 @@ test('only claims are marked as writes that must not be skipped', () => {
   clock.advance(1000);
   pub.persistNow(state(0.2));
   assert.deepEqual(writes, [[0.1, false], [0.2, true]]);
+});
+
+const playing = {
+  activeDeviceId: 'phone:1', songId: 's', positionSec: 10, durationSec: 200,
+  isPlaying: true, volume: 1, queueIds: [], updatedAt: 1_000,
+};
+
+test('the song bar waits while the playing device is loading', () => {
+  assert.equal(interpolatePosition({ ...playing, isBuffering: true }, 9_000), 10);
+  assert.equal(interpolatePosition(playing, 9_000), 18);
+});
+
+test('changing the volume of another device does not move its song back', () => {
+  const next = changeRemote(playing, { volume: 0.5 }, 31_000);
+  assert.equal(next.positionSec, 40);
+  assert.equal(interpolatePosition(next, 32_000), 41);
+  assert.equal(changeRemote(playing, { positionSec: 90 }, 31_000).positionSec, 90);
+});
+
+test('an update sent before a change made here does not undo it', () => {
+  const sought = changeRemote(playing, { positionSec: 90 }, 5_000);
+  assert.equal(acceptRemote(sought, { ...playing, updatedAt: 4_800 }), null);
+  assert.equal(acceptRemote(sought, { ...playing, updatedAt: 1_000 }, true), null);
+  const reply = { ...playing, positionSec: 90, updatedAt: 5_100 };
+  assert.equal(acceptRemote(sought, reply), reply);
+  // Another device, or a clock that is far off, is never ignored.
+  assert.ok(acceptRemote(sought, { ...playing, activeDeviceId: 'mac:1', updatedAt: 4_900 }));
+  assert.ok(acceptRemote(sought, { ...playing, updatedAt: -300_000 }));
+});
+
+test('the track length is kept while a device reloads the same track', () => {
+  assert.equal(acceptRemote(playing, { ...playing, durationSec: 0, updatedAt: 2_000 }).durationSec, 200);
+  assert.equal(acceptRemote(playing, { ...playing, songId: 'other', durationSec: 0, updatedAt: 2_000 }).durationSec, 0);
+});
+
+test('the clock is measured from the fastest reply', () => {
+  assert.equal(bestClockOffset([
+    { sentAt: 0, receivedAt: 900, serverNow: 5_800 },
+    { sentAt: 1_000, receivedAt: 1_100, serverNow: 6_050 },
+    { sentAt: 2_000, receivedAt: 2_010, serverNow: Number.NaN },
+  ]), 5_000);
+  assert.equal(bestClockOffset([]), null);
 });

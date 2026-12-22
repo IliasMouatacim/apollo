@@ -1,12 +1,15 @@
 import { supabase } from './supabase';
 import {
   DEVICE_NAME_KEY,
+  bestClockOffset,
   clampVolume,
   createTabDevice,
   detectDeviceInfo,
   normalizeDeviceKind,
   normalizeRepeatMode,
   renewTabId,
+  setClockOffset,
+  sharedNow,
   type ConnectedDevice,
   type RemotePlaybackState,
 } from './connect-model';
@@ -64,6 +67,27 @@ export function claimTabDevice(waitMs = 150): Promise<ConnectedDevice> {
   return devicePromise;
 }
 
+/**
+ * Measures this device's clock against the server's, so a song position sent
+ * by one device means the same moment on another. Without an answer the last
+ * measurement stays in use.
+ */
+export async function syncClock(): Promise<void> {
+  const samples: { sentAt: number; receivedAt: number; serverNow: number }[] = [];
+  for (let i = 0; i < 3; i++) {
+    try {
+      const sentAt = Date.now();
+      const response = await fetch('/api/time', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+      const receivedAt = Date.now();
+      if (response.ok) samples.push({ sentAt, receivedAt, serverNow: Number((await response.json()).now) });
+    } catch {
+      break;
+    }
+  }
+  const offset = bestClockOffset(samples);
+  if (offset !== null) setClockOffset(offset);
+}
+
 export function saveDeviceName(rawName: string): string {
   const cleaned = rawName.trim().slice(0, 36);
   const finalName = cleaned || detectDeviceInfo().name;
@@ -89,7 +113,7 @@ export async function loadPlaybackSession(userId: string): Promise<RemotePlaybac
     const updatedAt = Date.parse(data.updated_at);
     if (!Number.isFinite(updatedAt)) return null;
 
-    const age = Date.now() - updatedAt;
+    const age = sharedNow() - updatedAt;
     const maxAge = data.is_playing ? MAX_PLAYING_AGE_MS : MAX_PAUSED_AGE_MS;
     if (age > maxAge) return null;
 
@@ -130,7 +154,7 @@ export async function savePlaybackSession(userId: string, state: RemotePlaybackS
         is_shuffle: Boolean(state.isShuffle),
         repeat_mode: normalizeRepeatMode(state.repeatMode),
         queue_ids: state.queueIds,
-        updated_at: new Date(state.updatedAt || Date.now()).toISOString(),
+        updated_at: new Date(state.updatedAt || sharedNow()).toISOString(),
       }, { onConflict: 'user_id' });
   } catch {
     // Ignore transient network errors when persisting playback state.

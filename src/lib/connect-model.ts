@@ -24,7 +24,10 @@ export type RemotePlaybackState = {
   isShuffle: boolean;
   repeatMode: RepeatMode;
   queueIds: string[];
+  /** When this was true, in shared time (see sharedNow), so every device agrees on it. */
   updatedAt: number;
+  /** Meant to be playing but still loading, so the position is not moving yet. */
+  isBuffering?: boolean;
 };
 
 export type ConnectCommand =
@@ -185,12 +188,62 @@ export function groupOtherDevices(
   return [...byBrowser.values()].sort((a, b) => a.onlineAt - b.onlineAt);
 }
 
+let clockOffsetMs = 0;
+
+/** The time every device agrees on: this device's clock, corrected by what setClockOffset measured. */
+export function sharedNow(): number {
+  return Date.now() + clockOffsetMs;
+}
+
+export function setClockOffset(ms: number) {
+  if (Number.isFinite(ms)) clockOffsetMs = ms;
+}
+
+/**
+ * How far this clock is behind the server's. The reply is taken to be from
+ * halfway through the request, so the fastest request gives the best answer.
+ */
+export function bestClockOffset(samples: { sentAt: number; receivedAt: number; serverNow: number }[]): number | null {
+  const usable = samples.filter(item => Number.isFinite(item.serverNow) && item.receivedAt >= item.sentAt);
+  if (!usable.length) return null;
+  const best = usable.reduce((a, b) => (b.receivedAt - b.sentAt < a.receivedAt - a.sentAt ? b : a));
+  return best.serverNow - (best.sentAt + best.receivedAt) / 2;
+}
+
+/** A change made here to what another device plays. The song moves on meanwhile, so its position is brought up to date. */
+export function changeRemote(
+  state: RemotePlaybackState,
+  changes: Partial<RemotePlaybackState>,
+  now = sharedNow(),
+): RemotePlaybackState {
+  return { ...state, positionSec: interpolatePosition(state, now), ...changes, updatedAt: now };
+}
+
+/**
+ * The state to show after `incoming` arrives, or null to ignore it. An update
+ * sent just before a change made here would undo it on screen for a moment,
+ * and a saved copy can be older than what already arrived live.
+ */
+export function acceptRemote(
+  current: RemotePlaybackState | null,
+  incoming: RemotePlaybackState,
+  saved = false,
+): RemotePlaybackState | null {
+  if (!current || current.activeDeviceId !== incoming.activeDeviceId) return incoming;
+  const behind = current.updatedAt - incoming.updatedAt;
+  if (behind > 0 && (saved || behind < 2000)) return null;
+  // While a device reloads a track its length is briefly unknown. Keep the one we had.
+  return !incoming.durationSec && incoming.songId === current.songId
+    ? { ...incoming, durationSec: current.durationSec }
+    : incoming;
+}
+
 export function interpolatePosition(
-  state: Pick<RemotePlaybackState, 'positionSec' | 'durationSec' | 'isPlaying' | 'updatedAt'>,
-  now = Date.now(),
+  state: Pick<RemotePlaybackState, 'positionSec' | 'durationSec' | 'isPlaying' | 'updatedAt' | 'isBuffering'>,
+  now = sharedNow(),
 ): number {
   const base = Number.isFinite(state.positionSec) && state.positionSec > 0 ? state.positionSec : 0;
-  const elapsed = state.isPlaying && Number.isFinite(state.updatedAt)
+  const elapsed = state.isPlaying && !state.isBuffering && Number.isFinite(state.updatedAt)
     ? Math.max(0, (now - state.updatedAt) / 1000)
     : 0;
   const raw = base + elapsed;

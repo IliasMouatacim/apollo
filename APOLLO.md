@@ -21,7 +21,7 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 | On repeat | Play or queue up to five of your most-played songs. This section appears after you start playing music. |
 | Library | Switch between list and grid, and filter or sort your collection. Open **More options** (the three dots) beside a song to queue, favorite or delete it. |
 | Favorites | Tap a heart beside a track or in the player to save or remove a favorite. |
-| Playlists | Choose **New playlist** in Home or Library. Give it a name, select tracks and save. Open a playlist and tap **Edit** to rename it, change the selection or delete it. |
+| Playlists | Choose **New playlist** in Home or Library. Give it a name, select tracks and save. Open a playlist and tap **Edit** to rename it, change the selection or delete it. Playlists sync to every device you're signed in on. Ones made before syncing are added from each device the first time it opens Apollo. |
 | Profile | Tap your initial or the person icon at the top right to sign in, register, sign out or open **Connected devices**. |
 
 ## Getting music into Apollo
@@ -49,8 +49,8 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 
 | Location | Data |
 | --- | --- |
-| Your Apollo account | Uploaded music, saved recordings, covers, favorites, play counts, your design and an encrypted Apify connection if enabled |
-| This browser on this device | Custom playlists, separated by account. Clearing site data may erase them. |
+| Your Apollo account | Uploaded music, saved recordings, covers, favorites, playlists, play counts, your design and an encrypted Apify connection if enabled |
+| This browser on this device | Your volume, list or grid view, and a copy of your playlists for a faster start |
 | Current open session | Queue, current playback, speed, search results and an optional Yout key |
 | Your Apollo account, briefly | The last playing track, position, queue and active device for Connect. It's ignored after 30 minutes paused or 2 hours playing. |
 | Device storage | Files explicitly downloaded through the browser |

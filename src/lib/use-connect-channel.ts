@@ -22,7 +22,10 @@ export type ConnectCallbacks = {
   /** True while another device or tab is playing; queued updates from this tab are then dropped. */
   isRemoteActive: () => boolean;
   /** Another device or tab took over: pause here and show its state. */
-  onRemote: (state: RemotePlaybackState) => void;
+  /** `saved`: read from the database rather than sent live. */
+  onRemote: (state: RemotePlaybackState, saved: boolean) => void;
+  /** The account's playlists may have changed on another device. */
+  onPlaylists: () => void;
   onCommand: (command: ConnectCommand) => void;
 };
 
@@ -71,7 +74,7 @@ export function useConnectChannel(
         void loadPlaybackSession(uid).then(saved => {
           if (isNewerClaimElsewhere(saved, selfRef.current?.id, claimedAtRef.current) && saved) {
             publisherRef.current?.cancel();
-            callbacksRef.current.onRemote(saved);
+            callbacksRef.current.onRemote(saved, true);
           } else if (!callbacksRef.current.isRemoteActive()) {
             void savePlaybackSession(uid, state);
           }
@@ -91,9 +94,9 @@ export function useConnectChannel(
     }
 
     let active = true;
-    const takeOver = (state: RemotePlaybackState) => {
+    const takeOver = (state: RemotePlaybackState, saved = false) => {
       publisher.cancel();
-      callbacksRef.current.onRemote(state);
+      callbacksRef.current.onRemote(state, saved);
     };
     // A paused tab in this same browser is not worth a "Paused on" banner.
     const worthShowing = (session: RemotePlaybackState) =>
@@ -151,6 +154,10 @@ export function useConnectChannel(
       takeOver(payload.state as RemotePlaybackState);
     });
 
+    channel.on('broadcast', { event: 'playlists_changed' }, () => {
+      if (active) callbacksRef.current.onPlaylists();
+    });
+
     channel.on('broadcast', { event: 'command' }, ({ payload }) => {
       if (!active || !payload || payload.targetDeviceId !== selfId) return;
       if (payload.command) callbacksRef.current.onCommand(payload.command as ConnectCommand);
@@ -162,6 +169,8 @@ export function useConnectChannel(
         setLive(true);
         if (selfRef.current) void channel.track(selfRef.current);
         void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfId } });
+        // Anything sent while this tab was offline was missed.
+        callbacksRef.current.onPlaylists();
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         // Usually the realtime.messages policies are missing (see the
         // private_connect_channel migration). Switching still works through
@@ -177,19 +186,23 @@ export function useConnectChannel(
     const poll = setInterval(() => {
       if (!active || channel.state === 'joined') return;
       void loadPlaybackSession(userId).then(session => {
-        if (active && session && worthShowing(session)) takeOver(session);
+        if (active && session && worthShowing(session)) takeOver(session, true);
       });
     }, 5000);
 
     void loadPlaybackSession(userId).then(session => {
       if (!active || !session || !worthShowing(session)) return;
-      if (!callbacksRef.current.isPlayingLocally()) takeOver(session);
+      if (!callbacksRef.current.isPlayingLocally()) takeOver(session, true);
     });
 
     const onVisibility = () => {
       if (document.visibilityState !== 'visible' || !active) return;
+      // The playing device answers with its exact position; the database copy covers a dropped connection.
+      if (channel.state === 'joined') {
+        void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfId } });
+      }
       void loadPlaybackSession(userId).then(session => {
-        if (active && session && worthShowing(session)) takeOver(session);
+        if (active && session && worthShowing(session)) takeOver(session, true);
       });
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -222,6 +235,10 @@ export function useConnectChannel(
     sendCommand: (targetDeviceId: string, command: ConnectCommand) => {
       if (!channelRef.current || !targetDeviceId) return;
       void channelRef.current.send({ type: 'broadcast', event: 'command', payload: { targetDeviceId, command } });
+    },
+    /** Tells the account's other open devices to reload their playlists. */
+    playlistsChanged: () => {
+      void channelRef.current?.send({ type: 'broadcast', event: 'playlists_changed', payload: {} });
     },
     /** Updates this tab's presence, e.g. after a rename. */
     track: (device: ConnectedDevice) => {

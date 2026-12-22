@@ -12,16 +12,22 @@ import {
 import PlaybackTime from '@/components/PlaybackTime';
 import { DeviceConnectDrawer, DeviceIcon, RemoteDeviceBanner } from '@/components/DeviceConnect';
 import {
+  acceptRemote,
+  changeRemote,
   claimTabDevice,
   groupOtherDevices,
   interpolatePosition,
   isSameBrowser,
   saveDeviceName,
+  sharedNow,
+  syncClock,
   type ConnectCommand,
   type ConnectedDevice,
   type RemotePlaybackState,
   type RepeatMode,
 } from '@/lib/device-connect';
+import { usePlaylists, PlaylistGoneError } from '@/lib/use-playlists';
+import { DEFAULT_PLAYLIST_COLOR } from '@/lib/playlists';
 import { useConnectChannel } from '@/lib/use-connect-channel';
 import { resolveMedia } from '@/lib/private-media';
 import {
@@ -139,6 +145,8 @@ export default function Home() {
   const [remoteState, setRemoteState] = useState<RemotePlaybackState | null>(null);
   const [isDevicesOpen, setIsDevicesOpen] = useState(false);
   const [localVolume, setLocalVolume] = useState(1);
+  /** Playback was asked for but sound has not started, so the position is not moving. */
+  const bufferingRef = useRef(false);
   const pendingSeekRef = useRef<{ songId: string; positionSec: number } | null>(null);
 
   // Dynamic Search, Sort & Filtering State
@@ -152,13 +160,15 @@ export default function Home() {
   const [isQueueOpen, setIsQueueOpen] = useState(false);
 
   // Custom Playlists State
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
   const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [editingList, setEditingList] = useState<Playlist>();
   const [selection, setSelection] = useState<string[]>([]);
   const [playlistQuery, setPlaylistQuery] = useState('');
+  const [newPlaylistId, setNewPlaylistId] = useState('');
+  const [savingPlaylist, setSavingPlaylist] = useState(false);
+  const [playlistError, setPlaylistError] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -225,8 +235,20 @@ export default function Home() {
   useEffect(() => {
     ensurePlaybackAudioSession();
     let mounted = true;
-    void claimTabDevice().then(device => { if (mounted) setSelfDevice(device); });
-    return () => { mounted = false; };
+    // Connect starts once this device's clock is measured, or after a moment without an answer.
+    const clock = Promise.race([syncClock(), new Promise(resolve => setTimeout(resolve, 1500))]);
+    void Promise.all([claimTabDevice(), clock]).then(([device]) => { if (mounted) setSelfDevice(device); });
+    let measuredAt = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - measuredAt < 10 * 60_000) return;
+      measuredAt = Date.now();
+      void syncClock();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      mounted = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   useEffect(() => {
@@ -477,39 +499,9 @@ export default function Home() {
     setSongs([]);
     setCurrentSong(null);
     setQueue([]);
-    setPlaylists([]);
     setRemoteState(null);
     setIsDevicesOpen(false);
     setIsAuthModalOpen(false);
-  };
-
-  // Keep local playlists separated by account on shared browsers.
-  useEffect(() => {
-    if (!authReady || !userId) {
-      setPlaylists([]);
-      return;
-    }
-    try {
-      const storageKey = `apollo_custom_playlists_${userId}`;
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        setPlaylists(JSON.parse(saved));
-      } else {
-        setPlaylists([]);
-      }
-    } catch (e) {
-      console.warn("Failed to read playlists from localStorage", e);
-    }
-  }, [authReady, userId]);
-
-  const savePlaylists = (updated: Playlist[]) => {
-    if (!user) return;
-    setPlaylists(updated);
-    try {
-      localStorage.setItem(`apollo_custom_playlists_${user.id}`, JSON.stringify(updated));
-    } catch {
-      setNotice('Playlist available for this session only. Device storage is full or unavailable.');
-    }
   };
 
   function openPlaylist(playlist?: Playlist) {
@@ -519,34 +511,60 @@ export default function Home() {
       setSelection(playlist?.songIds ?? []);
       setPlaylistQuery('');
       setConfirmingDelete(false);
+      setNewPlaylistId(crypto.randomUUID());
+      setPlaylistError('');
       setIsPlaylistModalOpen(true);
     });
   }
 
-  function savePlaylist() {
-    if (!newPlaylistName.trim()) return;
+  async function savePlaylist() {
+    if (!newPlaylistName.trim() || savingPlaylist) return;
     const updated = {
-      id: editingList?.id || crypto.randomUUID(),
+      id: editingList?.id || newPlaylistId,
       name: newPlaylistName.trim(),
-      color: editingList?.color || '#4377ce',
+      color: editingList?.color || DEFAULT_PLAYLIST_COLOR,
       songIds: selection,
     };
-    savePlaylists(editingList ? playlists.map(p => p.id === updated.id ? updated : p) : [...playlists, updated]);
-    setIsPlaylistModalOpen(false);
-    switchLibrary('my-library', updated.id);
+    if (await changePlaylists(() => library.save(updated, !editingList), 'Couldn’t save this playlist. Check your connection and try again.')) {
+      switchLibrary('my-library', updated.id);
+    }
   }
 
-  function deletePlaylist() {
-    if (!editingList) return;
+  async function deletePlaylist() {
+    if (!editingList || savingPlaylist) return;
     if (!confirmingDelete) {
       setConfirmingDelete(true);
       return;
     }
-    savePlaylists(playlists.filter(playlist => playlist.id !== editingList.id));
-    setIsPlaylistModalOpen(false);
-    if (activePlaylistId === editingList.id) switchLibrary('my-library');
-    setNotice('Playlist deleted');
+    const { id } = editingList;
+    if (await changePlaylists(() => library.remove(id), 'Couldn’t delete this playlist. Check your connection and try again.')) {
+      if (activePlaylistId === id) switchLibrary('my-library');
+      setNotice('Playlist deleted');
+    }
   }
+
+  /** Runs one change from the editor. The editor stays open, with a message, if it did not reach the account. */
+  async function changePlaylists(change: () => Promise<void>, failure: string) {
+    const account = userId;
+    setSavingPlaylist(true);
+    setPlaylistError('');
+    try {
+      await change();
+      if (accountRef.current !== account) return false;
+      connect.playlistsChanged();
+      setIsPlaylistModalOpen(false);
+      return true;
+    } catch (error) {
+      console.error('Playlist change failed', error);
+      if (accountRef.current === account) setPlaylistError(error instanceof PlaylistGoneError ? error.message : failure);
+      return false;
+    } finally {
+      setSavingPlaylist(false);
+    }
+  }
+
+  const library = usePlaylists(userId);
+  const { playlists } = library;
 
   // Apollo Connect: the transport lives in useConnectChannel; this component
   // owns the player and decides what each state change or command does.
@@ -554,7 +572,10 @@ export default function Home() {
     localState: () => (remoteStateRef.current || !currentSongRef.current ? null : buildLocalState()),
     isPlayingLocally: () => isPlayingRef.current,
     isRemoteActive: () => Boolean(remoteStateRef.current),
-    onRemote: state => {
+    onPlaylists: () => { void library.reload(); },
+    onRemote: (incoming, saved) => {
+      const state = acceptRemote(remoteStateRef.current, incoming, saved);
+      if (!state) return;
       pauseLocalForRemote();
       remoteStateRef.current = state;
       setRemoteState(state);
@@ -626,8 +647,10 @@ export default function Home() {
     const player = audioRef.current;
     const song = currentSongRef.current;
     const duration = player && Number.isFinite(player.duration) && player.duration > 0 ? player.duration : 0;
-    const position = player && Number.isFinite(player.currentTime) && player.currentTime >= 0 ? player.currentTime : 0;
-    return {
+    const waiting = pendingSeekRef.current;
+    const position = waiting && waiting.songId === song?.id ? waiting.positionSec
+      : player && Number.isFinite(player.currentTime) && player.currentTime >= 0 ? player.currentTime : 0;
+    const state: RemotePlaybackState = {
       activeDeviceId: dev.id,
       activeDeviceName: dev.name,
       activeDeviceKind: dev.kind,
@@ -639,9 +662,10 @@ export default function Home() {
       isShuffle: isShuffleRef.current,
       repeatMode: repeatModeRef.current,
       queueIds: queueRef.current.map(item => item.id),
-      updatedAt: Date.now(),
+      updatedAt: sharedNow(),
       ...overrides,
     };
+    return { ...state, isBuffering: state.isPlaying && bufferingRef.current };
   };
 
   const publishLocalState = (overrides: Partial<RemotePlaybackState> = {}, persistNow = true) => {
@@ -745,7 +769,7 @@ export default function Home() {
 
     sendCommand(remote.activeDeviceId, { type: 'pause' });
 
-    const now = Date.now();
+    const now = sharedNow();
     connect.claimedAtRef.current = now;
     remoteStateRef.current = null;
     setRemoteState(null);
@@ -826,7 +850,8 @@ export default function Home() {
       isShuffle: sourceState.isShuffle,
       repeatMode: sourceState.repeatMode,
       queueIds: sourceState.queueIds,
-      updatedAt: Date.now(),
+      updatedAt: sharedNow(),
+      isBuffering: true,
     };
     remoteStateRef.current = nextRemote;
     setRemoteState(nextRemote);
@@ -847,13 +872,14 @@ export default function Home() {
   };
 
 
-  // Persist local playback position periodically while playing so locked phones
-  // remain visible to laptops opening Apollo later.
+  // Send the exact position every few seconds while playing, so other devices
+  // never drift. The publisher saves it to the database every 15 seconds, for
+  // laptops that open Apollo later while the phone is locked.
   useEffect(() => {
     if (!userId || !selfDevice || isRemoteActive || !isPlaying || !currentSong) return;
     const timer = setInterval(() => {
-      publishLocalState({}, true);
-    }, 15_000);
+      publishLocalState({}, false);
+    }, 5_000);
     return () => clearInterval(timer);
   }, [userId, selfDevice, isRemoteActive, isPlaying, currentSong?.id]);
 
@@ -988,12 +1014,8 @@ export default function Home() {
     setLikedSongIds(ids => ids.filter(songId => songId !== id));
     setQueue(tracks => tracks.filter(track => track.id !== id));
     setPlayOrder(ids => ids.filter(songId => songId !== id));
-    if (playlists.some(playlist => playlist.songIds.includes(id))) {
-      savePlaylists(playlists.map(playlist => ({
-        ...playlist,
-        songIds: playlist.songIds.filter(songId => songId !== id),
-      })));
-    }
+    library.forgetSong(id);
+    connect.playlistsChanged();
     setSongToDelete(null);
     setDeleting(false);
     setNotice('Song deleted.');
@@ -1066,19 +1088,18 @@ export default function Home() {
           return;
         }
         sendCommand(remote.activeDeviceId, { type: 'play_song', songId: song.id, autoPlay: true });
-        const nextRemote: RemotePlaybackState = {
-          ...remote,
+        const nextRemote = changeRemote(remote, {
           songId: song.id,
           positionSec: 0,
           isPlaying: true,
-          updatedAt: Date.now(),
-        };
+          isBuffering: true,
+        });
         remoteStateRef.current = nextRemote;
         setRemoteState(nextRemote);
         return;
       }
       // Active device is locked/offline — claim playback smoothly on this device.
-      connect.claimedAtRef.current = Date.now();
+      connect.claimedAtRef.current = sharedNow();
       remoteStateRef.current = null;
       setRemoteState(null);
     }
@@ -1098,7 +1119,7 @@ export default function Home() {
       prev.map(s => s.id === song.id ? { ...s, plays: updatedPlays } : s)
     );
 
-    const claimNow = Date.now();
+    const claimNow = sharedNow();
     connect.claimedAtRef.current = claimNow;
     if (audioRef.current) {
       pendingSeekRef.current = null;
@@ -1137,9 +1158,8 @@ export default function Home() {
     if (remote && dev && remote.activeDeviceId !== dev.id) {
       if (isRemoteDeviceOnline) {
         const nextPlaying = !remote.isPlaying;
-        const pos = interpolatePosition(remote);
         sendCommand(remote.activeDeviceId, { type: nextPlaying ? 'play' : 'pause' });
-        const nextRemote: RemotePlaybackState = { ...remote, isPlaying: nextPlaying, positionSec: pos, updatedAt: Date.now() };
+        const nextRemote = changeRemote(remote, { isPlaying: nextPlaying });
         remoteStateRef.current = nextRemote;
         setRemoteState(nextRemote);
       } else {
@@ -1166,7 +1186,7 @@ export default function Home() {
     const dev = selfDeviceRef.current;
     if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
       sendCommand(remote.activeDeviceId, { type: 'add_queue', songId: song.id });
-      const nextRemote = { ...remote, queueIds: [...remote.queueIds, song.id], updatedAt: Date.now() };
+      const nextRemote = changeRemote(remote, { queueIds: [...remote.queueIds, song.id] });
       remoteStateRef.current = nextRemote;
       setRemoteState(nextRemote);
       setNotice('Added to queue');
@@ -1186,7 +1206,7 @@ export default function Home() {
     const dev = selfDeviceRef.current;
     if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
       sendCommand(remote.activeDeviceId, { type: 'remove_queue', index });
-      const nextRemote = { ...remote, queueIds: remote.queueIds.filter((_, i) => i !== index), updatedAt: Date.now() };
+      const nextRemote = changeRemote(remote, { queueIds: remote.queueIds.filter((_, i) => i !== index) });
       remoteStateRef.current = nextRemote;
       setRemoteState(nextRemote);
       return;
@@ -1210,7 +1230,7 @@ export default function Home() {
       const temp = nextIds[index];
       nextIds[index] = nextIds[targetIdx];
       nextIds[targetIdx] = temp;
-      const nextRemote = { ...remote, queueIds: nextIds, updatedAt: Date.now() };
+      const nextRemote = changeRemote(remote, { queueIds: nextIds });
       remoteStateRef.current = nextRemote;
       setRemoteState(nextRemote);
       return;
@@ -1233,7 +1253,7 @@ export default function Home() {
     const dev = selfDeviceRef.current;
     if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
       sendCommand(remote.activeDeviceId, { type: 'clear_queue' });
-      const nextRemote = { ...remote, queueIds: [], updatedAt: Date.now() };
+      const nextRemote = changeRemote(remote, { queueIds: [] });
       remoteStateRef.current = nextRemote;
       setRemoteState(nextRemote);
       return;
@@ -1249,7 +1269,7 @@ export default function Home() {
     if (!remote || !dev || remote.activeDeviceId === dev.id) return;
     const clamped = remote.durationSec > 0 ? Math.max(0, Math.min(remote.durationSec, seconds)) : Math.max(0, seconds);
     sendCommand(remote.activeDeviceId, { type: 'seek', positionSec: clamped });
-    const nextRemote = { ...remote, positionSec: clamped, updatedAt: Date.now() };
+    const nextRemote = changeRemote(remote, { positionSec: clamped });
     remoteStateRef.current = nextRemote;
     setRemoteState(nextRemote);
   };
@@ -1260,7 +1280,7 @@ export default function Home() {
     const dev = selfDeviceRef.current;
     if (remote && dev && remote.activeDeviceId !== dev.id) {
       sendCommand(remote.activeDeviceId, { type: 'set_volume', volume: clamped });
-      const nextRemote = { ...remote, volume: clamped, updatedAt: Date.now() };
+      const nextRemote = changeRemote(remote, { volume: clamped });
       remoteStateRef.current = nextRemote;
       setRemoteState(nextRemote);
       return;
@@ -1304,7 +1324,7 @@ export default function Home() {
     if (remote && dev && remote.activeDeviceId !== dev.id) {
       const nextShuffle = !remote.isShuffle;
       sendCommand(remote.activeDeviceId, { type: 'set_shuffle', isShuffle: nextShuffle });
-      const nextRemote = { ...remote, isShuffle: nextShuffle, updatedAt: Date.now() };
+      const nextRemote = changeRemote(remote, { isShuffle: nextShuffle });
       remoteStateRef.current = nextRemote;
       setRemoteState(nextRemote);
       return;
@@ -1323,7 +1343,7 @@ export default function Home() {
     if (remote && dev && remote.activeDeviceId !== dev.id) {
       const nextMode: RepeatMode = remote.repeatMode === 'off' ? 'all' : remote.repeatMode === 'all' ? 'track' : 'off';
       sendCommand(remote.activeDeviceId, { type: 'set_repeat', repeatMode: nextMode });
-      const nextRemote = { ...remote, repeatMode: nextMode, updatedAt: Date.now() };
+      const nextRemote = changeRemote(remote, { repeatMode: nextMode });
       remoteStateRef.current = nextRemote;
       setRemoteState(nextRemote);
       return;
@@ -1368,14 +1388,13 @@ export default function Home() {
       const songId = remote.queueIds[index];
       if (!songId) return;
       sendCommand(remote.activeDeviceId, { type: 'play_queued', index });
-      const nextRemote: RemotePlaybackState = {
-        ...remote,
+      const nextRemote = changeRemote(remote, {
         songId,
         positionSec: 0,
         isPlaying: true,
         queueIds: remote.queueIds.filter((_, i) => i !== index),
-        updatedAt: Date.now(),
-      };
+        isBuffering: true,
+      });
       remoteStateRef.current = nextRemote;
       setRemoteState(nextRemote);
       return;
@@ -1532,7 +1551,7 @@ export default function Home() {
           .map(id => songsByIdRef.current.get(id))
           .filter((item): item is Song => Boolean(item));
         const track = command.songId ? songsByIdRef.current.get(command.songId) ?? null : null;
-        const now = Date.now();
+        const now = sharedNow();
         connect.claimedAtRef.current = now;
         remoteStateRef.current = null;
         setRemoteState(null);
@@ -1774,6 +1793,7 @@ export default function Home() {
   const handleTimeUpdate = () => {
     const player = audioRef.current;
     if (player) {
+      if (bufferingRef.current && !player.paused && !player.seeking && player.readyState >= 3) setBuffering(false);
       if (Date.now() - lastPositionSyncRef.current >= 1000) {
         syncMediaPositionState();
       }
@@ -1788,7 +1808,8 @@ export default function Home() {
     ensurePlaybackAudioSession();
     setIsPlaying(true);
     isPlayingRef.current = true;
-    connect.claimedAtRef.current = Date.now();
+    connect.claimedAtRef.current = sharedNow();
+    bufferingRef.current = (audioRef.current?.readyState ?? 0) < 3;
     // The lock screen is told "playing" once sound actually starts (onPlaying),
     // so it never counts seconds for a track that is still loading.
     watchForStall();
@@ -1826,6 +1847,14 @@ export default function Home() {
     if (playing) failuresRef.current.delete(playing);
     if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
     syncMediaPositionState();
+    setBuffering(false);
+  };
+
+  /** Other devices hold their song bar still while this one loads. */
+  const setBuffering = (buffering: boolean) => {
+    if (bufferingRef.current === buffering) return;
+    bufferingRef.current = buffering;
+    if (!remoteStateRef.current && currentSongRef.current && isPlayingRef.current) publishLocalState({}, false);
   };
 
   const handleAudioWaiting = () => {
@@ -1833,6 +1862,7 @@ export default function Home() {
       navigator.mediaSession.playbackState = 'paused';
     }
     watchForStall();
+    if (audioRef.current && !audioRef.current.paused) setBuffering(true);
   };
 
   const handleAudioPause = () => {
@@ -1849,6 +1879,9 @@ export default function Home() {
   const favorites = useMemo(() => new Set(likedSongIds), [likedSongIds]);
   const mix = useMemo(() => dailyMix(songs, day), [songs, day]);
   const activePlaylist = playlists.find(p => p.id === activePlaylistId);
+  // Deleted on another device while open here: fall back to the whole library.
+  const playlistGone = !!activePlaylistId && !activePlaylist;
+  useEffect(() => { if (playlistGone) setActivePlaylistId(null); }, [playlistGone]);
   const collection = useMemo(() => {
     if (activeTab === 'mix') return mix;
     if (activeTab === 'favorites') return songs.filter(song => favorites.has(song.id));
@@ -1974,6 +2007,7 @@ export default function Home() {
     durationSec: remoteState.durationSec,
     isPlaying: remoteState.isPlaying,
     updatedAt: remoteState.updatedAt,
+    isBuffering: remoteState.isBuffering,
     onSeek: handleRemoteSeek,
   } : undefined;
   const displayLiked = !!displaySong && favorites.has(displaySong.id);
@@ -2406,12 +2440,13 @@ export default function Home() {
             </button>;
           })}
         </section>
-        <button className="btn-neon" disabled={!newPlaylistName.trim()} onClick={savePlaylist}>
-          Save playlist ({selection.length} {selection.length === 1 ? 'track' : 'tracks'})
+        {playlistError && <p className={ui.deleteError} role="alert">{playlistError}</p>}
+        <button className="btn-neon" disabled={!newPlaylistName.trim() || savingPlaylist} onClick={savePlaylist}>
+          {savingPlaylist ? 'Saving…' : <>Save playlist ({selection.length} {selection.length === 1 ? 'track' : 'tracks'})</>}
         </button>
         <footer>
-          <small>Playlists are saved on this device.</small>
-          {editingList && <button onClick={deletePlaylist}>{confirmingDelete ? 'Tap again to delete' : 'Delete playlist'}</button>}
+          <small>Playlists sync to every device you’re signed in on.</small>
+          {editingList && <button disabled={savingPlaylist} onClick={deletePlaylist}>{confirmingDelete ? 'Tap again to delete' : 'Delete playlist'}</button>}
         </footer>
       </Sheet>
 

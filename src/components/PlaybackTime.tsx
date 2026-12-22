@@ -14,6 +14,7 @@ export type RemotePlaybackTime = {
   durationSec: number;
   isPlaying: boolean;
   updatedAt: number;
+  isBuffering?: boolean;
   onSeek: (seconds: number) => void;
 };
 
@@ -65,7 +66,7 @@ export default function PlaybackTime({ audio, mode, remote }: {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', syncRemote);
     };
-  }, [remote?.positionSec, remote?.durationSec, remote?.isPlaying, remote?.updatedAt, isRemote]);
+  }, [remote?.positionSec, remote?.durationSec, remote?.isPlaying, remote?.updatedAt, remote?.isBuffering, isRemote]);
 
   function seek(seconds: number) {
     if (remote) remote.onSeek(seconds);

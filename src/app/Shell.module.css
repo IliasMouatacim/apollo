@@ -148,7 +148,7 @@
   overflow-wrap: anywhere;
 }
 .deleteDialog strong { color: var(--text-primary); }
-.deleteDialog .deleteError { color: var(--danger); }
+.deleteDialog .deleteError, .editor .deleteError { color: var(--danger); }
 .deleteActions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 .deleteActions button { min-height: 44px; }
 .deleteButton {
