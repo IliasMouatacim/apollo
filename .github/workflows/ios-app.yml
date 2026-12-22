@@ -77,3 +77,63 @@ jobs:
           else
             gh release create ios-latest dist/Apollo.ipa --title "Apollo for iPhone" --notes "$notes" --prerelease
           fi
+
+  preview:
+    if: github.ref != 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Render the mark and the symbol
+        run: |
+          mkdir -p shots p.bundle/Contents/Resources
+          W=ios-app/ios/App/ApolloWidgets
+          xcrun actool $W/Assets.xcassets --compile p.bundle/Contents/Resources --platform macosx --minimum-deployment-target 14.0 --warnings --errors
+          echo '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>p.p</string><key>CFBundlePackageType</key><string>BNDL</string></dict></plist>' > p.bundle/Contents/Info.plist
+          cat > main.swift <<'S'
+          import SwiftUI
+          import AppKit
+          let bundle = Bundle(path: "p.bundle")!
+          print("symbol found:", bundle.image(forResource: "apollo") != nil)
+          MainActor.assumeIsolated {
+            let r = ImageRenderer(content: HStack(spacing: 24) {
+              ApolloBadge().frame(width: 76, height: 76)
+              ForEach([30, 60], id: \.self) { s in Image("apollo", bundle: bundle).font(.system(size: CGFloat(s))).border(.red) }
+              Image(systemName: "heart.fill").font(.system(size: 60)).border(.red)
+            }.foregroundStyle(.white).padding(30).background(LinearGradient(colors: [.indigo, .black], startPoint: .top, endPoint: .bottom)))
+            r.scale = 3
+            let rep = NSBitmapImageRep(cgImage: r.cgImage!)
+            try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "shots/mark.png"))
+          }
+          S
+          swiftc -parse-as-library -emit-module /dev/null 2>/dev/null || true
+          swiftc main.swift $W/ApolloMark.swift -o render && ./render
+      - name: Serve the web app
+        run: |
+          npm ci --silent && npx next build > /dev/null
+          nohup npx next start > next.log 2>&1 &
+      - name: Try the links in a simulator
+        run: |
+          cd ios-app && npm ci --silent
+          sed -i '' 's|https://apollo-sepia.vercel.app|http://localhost:3000|' capacitor.config.json
+          npx cap sync ios
+          plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true,"NSAllowsArbitraryLoads":true}' ios/App/App/Info.plist
+          cd ios/App
+          id=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | tail -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot $id &
+          xcodebuild build -quiet -project App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -destination "id=$id" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO
+          xcrun simctl bootstatus $id
+          xcrun simctl install $id sim/Build/Products/Release-iphonesimulator/App.app
+          S=$GITHUB_WORKSPACE/shots
+          xcrun simctl openurl $id apolloplayer://favorites || true
+          sleep 25; xcrun simctl io $id screenshot $S/cold.png
+          xcrun simctl launch --terminate-running-process $id com.iliasmouatacim.apollo; sleep 15; xcrun simctl io $id screenshot $S/plain.png
+          xcrun simctl openurl $id apolloplayer://favorites || true
+          sleep 6; xcrun simctl io $id screenshot $S/warm.png
+          xcrun simctl listapps $id | grep -A12 iliasmouatacim | head -30
+          find sim/Build/Products/Release-iphonesimulator/App.app -name extract.actionsdata -o -name '*.appex'
+      - if: always()
+        run: |
+          for f in shots/*.png; do sips -Z 700 -s format jpeg $f --out $f.jpg >/dev/null; echo "IMG $f $(base64 -i $f.jpg | tr -d '\n')"; done
