@@ -57,6 +57,8 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 
 In Safari on iPhone, tap **Share → Add to Home Screen**. In Chrome on Android, use **Install app** or **Add to Home screen**. Apollo needs internet access to search, stream account tracks, upload and convert music. Download files separately if you need to listen offline.
 
+**Lock screen shortcuts** come with the iPhone app installed through SideStore, not the Home Screen bookmark. Hold down on the lock screen, tap **Customize**, then add Apollo, Search, Favorites or Daily Mix under the clock (iOS 16 or later) or in the bottom corners (iOS 18 or later). Daily Mix starts playing when Apollo opens. When SideStore asks about app extensions, keep them.
+
 ## How it's built
 
 Apollo uses Next.js, React and TypeScript. GitHub hosts the source. Vercel serves the web app, Supabase manages authentication, music storage and library data, and Render hosts the audio service with yt-dlp and FFmpeg. See [YouTube import setup](YOUTUBE-IMPORT.md) for deployment details.
