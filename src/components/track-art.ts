@@ -21,7 +21,10 @@ export type Playlist = {
   songIds: string[];
 };
 
-
+/** How a screen reader names a song's button. */
+export function spokenName(song: Song) {
+  return song.artist && song.artist !== 'Unknown Artist' ? `${song.title} by ${song.artist}` : song.title;
+}
 
 export function cover(song: Song) {
   return song.cover_url || sleeve(song);

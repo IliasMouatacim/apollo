@@ -15,7 +15,7 @@ const restoreDesign = `try{var d=localStorage.getItem(${JSON.stringify(designCac
 )};if(Object.prototype.hasOwnProperty.call(c,d)){document.documentElement.dataset.design=d;var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=c[d]}}catch(e){}`;
 
 export const metadata: Metadata = {
-  title: "APOLLO",
+  title: "Apollo",
   description: "A home for your music. Collect your favorite tracks, find your frequency, and make yourself at home.",
   manifest: "/manifest.json",
   appleWebApp: {

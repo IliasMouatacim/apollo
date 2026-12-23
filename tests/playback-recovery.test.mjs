@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { audioMimeType, chooseAutoNext, recoveryStep, storagePathFromSignedUrl } from '../src/lib/playback-recovery.ts';
+import { audioMimeType, chooseAutoNext, chooseShuffled, recoveryStep, storagePathFromSignedUrl } from '../src/lib/playback-recovery.ts';
 
 test('reads the storage path back out of a signed URL', () => {
   const url = 'https://abc.supabase.co/storage/v1/object/sign/media/user-1/songs/My%20Song.mp3?token=xyz';
@@ -42,4 +42,21 @@ test('downloaded tracks are labelled as audio', () => {
   assert.equal(audioMimeType('https://x/a.MP3?token=1', ''), 'audio/mpeg');
   assert.equal(audioMimeType('https://x/a.flac', 'audio/x-flac'), 'audio/x-flac');
   assert.equal(audioMimeType('https://x/noext?token=1', 'binary/octet-stream'), 'audio/mpeg');
+});
+
+test('shuffle plays everything once before anything repeats', () => {
+  const songs = Array.from({ length: 30 }, (_, i) => ({ id: String(i) }));
+  const played = new Set(['0']);
+  let current = '0';
+  const order = [current];
+  for (let i = 1; i < 30; i++) {
+    current = chooseShuffled(songs, current, played).id;
+    played.add(current);
+    order.push(current);
+  }
+  assert.equal(new Set(order).size, 30);
+  const again = chooseShuffled(songs, current, played);
+  assert.ok(again && again.id !== current);
+  assert.deepEqual([...played], [current]);
+  assert.equal(chooseShuffled([{ id: 'a' }], 'a'), null);
 });

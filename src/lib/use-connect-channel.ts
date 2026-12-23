@@ -6,6 +6,7 @@ import { supabase } from './supabase';
 import {
   PlaybackPublisher,
   isNewerClaimElsewhere,
+  outranksClaim,
   isSameBrowser,
   loadPlaybackSession,
   normalizeDeviceKind,
@@ -26,6 +27,8 @@ export type ConnectCallbacks = {
   onRemote: (state: RemotePlaybackState, saved: boolean) => void;
   /** The account's playlists may have changed on another device. */
   onPlaylists: () => void;
+  /** Songs or favorites may have changed on another device. `missed`: this tab was offline, so it can't know. */
+  onLibrary: (missed: boolean) => void;
   onCommand: (command: ConnectCommand) => void;
 };
 
@@ -145,17 +148,22 @@ export function useConnectChannel(
       if (!active || !payload) return;
       const incoming = payload as RemotePlaybackState;
       if (!incoming.activeDeviceId || incoming.activeDeviceId === selfId) return;
-      if ((incoming.updatedAt || 0) < claimedAtRef.current) return;
+      if (!outranksClaim(incoming, claimedAtRef.current, 'sync', callbacksRef.current.isRemoteActive())) return;
       takeOver(incoming);
     });
 
     channel.on('broadcast', { event: 'claim_playback' }, ({ payload }) => {
       if (!active || !payload?.state || payload.activeDeviceId === selfId) return;
-      takeOver(payload.state as RemotePlaybackState);
+      const incoming = payload.state as RemotePlaybackState;
+      if (outranksClaim(incoming, claimedAtRef.current, 'claim', callbacksRef.current.isRemoteActive())) takeOver(incoming);
     });
 
     channel.on('broadcast', { event: 'playlists_changed' }, () => {
       if (active) callbacksRef.current.onPlaylists();
+    });
+
+    channel.on('broadcast', { event: 'library_changed' }, () => {
+      if (active) callbacksRef.current.onLibrary(false);
     });
 
     channel.on('broadcast', { event: 'command' }, ({ payload }) => {
@@ -171,6 +179,7 @@ export function useConnectChannel(
         void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfId } });
         // Anything sent while this tab was offline was missed.
         callbacksRef.current.onPlaylists();
+        callbacksRef.current.onLibrary(true);
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
         // Usually the realtime.messages policies are missing (see the
         // private_connect_channel migration). Switching still works through
@@ -239,6 +248,10 @@ export function useConnectChannel(
     /** Tells the account's other open devices to reload their playlists. */
     playlistsChanged: () => {
       void channelRef.current?.send({ type: 'broadcast', event: 'playlists_changed', payload: {} });
+    },
+    /** Tells the account's other open devices to reload their songs. */
+    libraryChanged: () => {
+      void channelRef.current?.send({ type: 'broadcast', event: 'library_changed', payload: {} });
     },
     /** Updates this tab's presence, e.g. after a rename. */
     track: (device: ConnectedDevice) => {

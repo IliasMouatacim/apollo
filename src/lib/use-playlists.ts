@@ -26,6 +26,11 @@ function write(key: string, list: Playlist[]) {
   }
 }
 
+/** Removes this device's copy after signing out. Playlists still waiting to sync are kept. */
+export function forgetPlaylists(userId: string) {
+  try { localStorage.removeItem(cacheKey(userId)); } catch { /* Nothing was stored. */ }
+}
+
 /** Moves playlists made on this device before syncing into the account, once. */
 async function importLegacy(userId: string) {
   const key = legacyKey(userId);

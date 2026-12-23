@@ -41,7 +41,7 @@ export type ConnectCommand =
   | { type: 'set_volume'; volume: number }
   | { type: 'set_shuffle'; isShuffle: boolean }
   | { type: 'set_repeat'; repeatMode: RepeatMode }
-  | { type: 'add_queue'; songId: string }
+  | { type: 'add_queue'; songId: string; next?: boolean }
   | { type: 'clear_queue' }
   | { type: 'remove_queue'; index: number }
   | { type: 'move_queue'; index: number; direction: 'up' | 'down' }
@@ -224,6 +224,24 @@ export function changeRemote(
  * sent just before a change made here would undo it on screen for a moment,
  * and a saved copy can be older than what already arrived live.
  */
+/** Two devices' messages can pass each other on the way for about this long. */
+const CROSSING_MS = 2000;
+
+/**
+ * Whether a message from another device still stands after this one took over
+ * playback at `claimedAt`. Without this, a message sent just before the other
+ * device heard about it makes each device follow the other, and both stop.
+ */
+export function outranksClaim(
+  incoming: { updatedAt: number }, claimedAt: number, kind: 'claim' | 'sync', following: boolean,
+): boolean {
+  const later = (incoming.updatedAt || 0) - claimedAt;
+  // Of two takeovers at the same moment the later one counts, on both devices.
+  // Anything further behind is a wrong clock, not a crossing, so it still counts.
+  if (kind === 'claim') return later >= 0 || later < -CROSSING_MS;
+  return later >= (following ? 0 : CROSSING_MS);
+}
+
 export function acceptRemote(
   current: RemotePlaybackState | null,
   incoming: RemotePlaybackState,

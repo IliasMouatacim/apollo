@@ -183,6 +183,10 @@
 .form { display: flex; flex-direction: column; gap: 16px; }
 .field { display: block; min-width: 0; font-size: 14px; font-weight: 600; color: var(--text-secondary); }
 .field input { margin-top: 7px; font-size: 16px; font-weight: 400; }
+.editCover { display: flex; align-items: center; gap: 18px; }
+.editCover img { flex: none; width: 104px; height: 104px; object-fit: cover; border-radius: var(--art-radius); }
+.editCover > div { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.editCover .textButton { align-self: flex-start; padding: 0 2px; }
 .pair { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
 .form .btnWide, .btnWide { width: 100%; min-height: 48px; }
 .message { padding: 12px 14px; border-radius: var(--art-radius); background: var(--soft); border: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
@@ -216,10 +220,11 @@
 .queuedNow img { width: 60px; height: 60px; }
 .queuedTrack span, .queuedNow span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; color: var(--text-secondary); }
 .queuedTrack strong, .queuedNow strong { display: block; margin: 3px 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; color: var(--text-primary); }
+.queuedNow span { color: color-mix(in srgb, var(--text-secondary) 65%, var(--text-primary)); }
 .queuedNow small { font-size: 12px; font-weight: 600; color: var(--accent); }
 
 /* ---- Library ---- */
-.genres { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--pad)); padding: 3px var(--pad) 6px; }
+.genres { display: flex; gap: 8px; margin-top: 16px; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--pad)); padding: 3px var(--pad) 6px; }
 .genres button { flex-shrink: 0; min-height: 38px; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--control-radius); background: none; color: var(--text-secondary); font-size: 14px; font-weight: 500; }
 .genres button:hover { background: var(--soft); }
 .genres button[aria-pressed=true] { color: var(--accent); background: var(--accent-glow); border-color: var(--border-neon); }

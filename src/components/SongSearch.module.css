@@ -12,6 +12,7 @@
 .actions button:nth-child(2), .results details > button { background: var(--soft); color: var(--text-primary); }
 .results summary { cursor: pointer; color: var(--accent); font-size: 14px; padding: 12px 0; }
 .results summary.connected { color: var(--accent); font-size: 13px; }
+.results > [role=status]:not(:empty) { padding: 14px 0; font-size: 15px; color: var(--text-secondary); }
 .results form { display: flex; gap: 8px; margin-bottom: 12px; }
 .results input { flex: 1; min-width: 0; font-size: 16px; padding: 8px; background: var(--soft); color: inherit; }
 .results [role=alert] { flex-basis: 100%; color: var(--danger); margin: 0; }

@@ -6,6 +6,7 @@ import {
   DEVICE_NAME_KEY,
   PlaybackPublisher,
   acceptRemote,
+  outranksClaim,
   bestClockOffset,
   browserIdOf,
   changeRemote,
@@ -261,4 +262,19 @@ test('the clock is measured from the fastest reply', () => {
     { sentAt: 2_000, receivedAt: 2_010, serverNow: Number.NaN },
   ]), 5_000);
   assert.equal(bestClockOffset([]), null);
+});
+
+test('messages that cross a takeover do not make both devices stop', () => {
+  // The other device reported its position just before it heard this one took over.
+  assert.equal(outranksClaim({ updatedAt: 10_015 }, 10_000, 'sync', false), false);
+  assert.equal(outranksClaim({ updatedAt: 9_990 }, 10_000, 'sync', false), false);
+  // Once this device follows another, that one's updates count at once.
+  assert.equal(outranksClaim({ updatedAt: 10_015 }, 10_000, 'sync', true), true);
+  // Still reporting seconds later: it really is playing.
+  assert.equal(outranksClaim({ updatedAt: 12_500 }, 10_000, 'sync', false), true);
+  // Both take over at once: exactly one of them gives way.
+  assert.equal(outranksClaim({ updatedAt: 10_040 }, 10_000, 'claim', false), true);
+  assert.equal(outranksClaim({ updatedAt: 10_000 }, 10_040, 'claim', false), false);
+  // A device whose clock is well behind can still take over.
+  assert.equal(outranksClaim({ updatedAt: 5_000 }, 10_000, 'claim', false), true);
 });

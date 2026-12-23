@@ -6,7 +6,7 @@ import {
   House, Pencil, Play, Pause, SkipBack, SkipForward, Upload, Music,
   Plus, X, ChevronDown, ChevronRight, Image as ImageIcon, Search,
   Heart, List, Grid, ArrowDownUp, Library, Check,
-  RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic,
+  RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic, ListPlus,
   ArrowUp, ArrowDown, User as UserIcon, LogOut, MonitorSpeaker,
 } from "lucide-react";
 import PlaybackTime from '@/components/PlaybackTime';
@@ -26,7 +26,9 @@ import {
   type RemotePlaybackState,
   type RepeatMode,
 } from '@/lib/device-connect';
-import { usePlaylists, PlaylistGoneError } from '@/lib/use-playlists';
+import { usePlaylists, forgetPlaylists, PlaylistGoneError } from '@/lib/use-playlists';
+import { LINK_SECONDS, MediaLinks, forgetLibrary, readAllRows, readLibrary, saveLibrary } from '@/lib/library-cache';
+import { coverExtension, shrinkCover } from '@/lib/cover-image';
 import { DEFAULT_PLAYLIST_COLOR } from '@/lib/playlists';
 import { useConnectChannel } from '@/lib/use-connect-channel';
 import { shortTitle } from '@/lib/song-title';
@@ -37,6 +39,7 @@ import {
   STALL_RESTART_MS,
   audioMimeType,
   chooseAutoNext,
+  chooseShuffled,
   recoveryStep,
   storagePathFromSignedUrl,
 } from '@/lib/playback-recovery';
@@ -56,8 +59,9 @@ import Playing from '@/components/Playing';
 import Sheet from '@/components/Sheet';
 import Toast, { type Notice } from '@/components/Toast';
 import TrackList from '@/components/TrackList';
+import EditSong, { type SongDetails } from '@/components/EditSong';
 import Volume from '@/components/Volume';
-import { cover, trackArt, type Song, type Playlist } from '@/components/track-art';
+import { cover, spokenName, trackArt, type Song, type Playlist } from '@/components/track-art';
 import { dailyMix } from '@/lib/daily-mix';
 import ui from './Shell.module.css';
 
@@ -186,9 +190,19 @@ export default function Home() {
   const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const libraryVersion = useRef(0);
+  const libraryReadAt = useRef(0);
+  const readingLibrary = useRef(false);
+  const linksRef = useRef<{ owner: string; links: MediaLinks } | null>(null);
+  /** Songs heard since the current list started, so shuffle doesn't repeat them. */
+  const playedRef = useRef(new Set<string>());
+  /** Songs in the order they played, for going back while shuffling. */
+  const trailRef = useRef<string[]>([]);
   const accountRef = useRef<string | null>(null);
   const deletedSongs = useRef(new Set<string>());
   const [songToDelete, setSongToDelete] = useState<Song | null>(null);
+  const [songToEdit, setSongToEdit] = useState<Song | null>(null);
+  const [songToList, setSongToList] = useState<Song | null>(null);
+  const [listing, setListing] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const contentRef = useRef<HTMLDivElement>(null);
@@ -321,8 +335,13 @@ export default function Home() {
     setYoutKey('');
     deletedSongs.current.clear();
     setSongToDelete(null);
+    setSongToEdit(null);
+    setSongToList(null);
     setDeleting(false);
     setDeleteError('');
+    playedRef.current.clear();
+    trailRef.current = [];
+    libraryReadAt.current = 0;
     if (audioRef.current?.hasAttribute('src')) {
       audioRef.current.pause();
       audioRef.current.removeAttribute('src');
@@ -356,7 +375,10 @@ export default function Home() {
     setMixOrder(false);
     setIsPlaylistModalOpen(false);
     setIsMobilePlayerExpanded(false);
-    if (userId) fetchSongs(userId);
+    if (userId) {
+      showCachedLibrary(userId);
+      void fetchSongs(userId);
+    }
     return () => { libraryVersion.current++; };
   }, [userId, authReady]);
 
@@ -495,7 +517,18 @@ export default function Home() {
   };
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
+    const account = userId;
+    // Only this device: signing out of the website shouldn't sign out the phone.
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    if (error) {
+      setNotice('Couldn’t sign out. Check your connection and try again.');
+      return;
+    }
+    if (account) {
+      forgetLibrary(account);
+      forgetPlaylists(account);
+    }
+    linksRef.current = null;
     syncUser(null);
     setSongs([]);
     setCurrentSong(null);
@@ -505,17 +538,66 @@ export default function Home() {
     setIsAuthModalOpen(false);
   };
 
-  function openPlaylist(playlist?: Playlist) {
+  function openPlaylist(playlist?: Playlist, first?: Song) {
     requireAccount(() => {
       setEditingList(playlist);
       setNewPlaylistName(playlist?.name ?? '');
-      setSelection(playlist?.songIds ?? []);
+      setSelection(playlist?.songIds ?? (first ? [first.id] : []));
       setPlaylistQuery('');
       setConfirmingDelete(false);
       setNewPlaylistId(crypto.randomUUID());
       setPlaylistError('');
       setIsPlaylistModalOpen(true);
     });
+  }
+
+  async function toggleInPlaylist(playlist: Playlist, song: Song) {
+    if (listing) return;
+    const has = playlist.songIds.includes(song.id);
+    const songIds = has ? playlist.songIds.filter(id => id !== song.id) : [...playlist.songIds, song.id];
+    setListing(playlist.id);
+    setPlaylistError('');
+    try {
+      await library.save({ ...playlist, songIds }, false);
+      if (accountRef.current !== song.user_id) return;
+      connect.playlistsChanged();
+      setNotice(`${has ? 'Removed from' : 'Added to'} ${playlist.name}`);
+    } catch (error) {
+      console.error('Playlist change failed', error);
+      setPlaylistError(error instanceof PlaylistGoneError ? error.message : 'Couldn’t change this playlist. Check your connection and try again.');
+    } finally {
+      setListing('');
+    }
+  }
+
+  /** Saves edited details. Throws when they did not reach the account. */
+  async function saveSong(song: Song, details: SongDetails) {
+    const account = userId;
+    if (!account || song.user_id !== account) return;
+    const media = supabase.storage.from('media');
+    const { cover: chosenCover, ...changes } = details;
+    let coverPath: string | null | undefined = chosenCover === null ? null : undefined;
+    if (chosenCover) {
+      const image = await shrinkCover(chosenCover);
+      coverPath = `${account}/covers/${crypto.randomUUID()}.${coverExtension(image.type)}`;
+      const { error } = await media.upload(coverPath, image, { contentType: image.type || 'image/jpeg', cacheControl: '31536000' });
+      if (error) throw error;
+    }
+    const update = coverPath === undefined ? changes : { ...changes, cover_url: coverPath };
+    await changeLibrary(async () => {
+      const { data, error } = await supabase.from('songs').update(update).eq('id', song.id).eq('user_id', account).select('id').maybeSingle();
+      if (!error && data) return;
+      if (coverPath) void media.remove([coverPath]);
+      throw error ?? new Error('This song was deleted on another device.');
+    });
+    if (accountRef.current !== account) return;
+    setSongToEdit(null);
+    setNotice('Song updated');
+    const previous = song.cover_url && storagePathFromSignedUrl(song.cover_url);
+    await fetchSongs(account);
+    if (coverPath !== undefined && previous) {
+      await removeUnusedSongMedia({ url: '', cover_url: previous }, account).catch(error => console.error('Old cover could not be removed', error));
+    }
   }
 
   async function savePlaylist() {
@@ -574,6 +656,10 @@ export default function Home() {
     isPlayingLocally: () => isPlayingRef.current,
     isRemoteActive: () => Boolean(remoteStateRef.current),
     onPlaylists: () => { void library.reload(); },
+    onLibrary: missed => {
+      if (missed && (readingLibrary.current || Date.now() - libraryReadAt.current < 30_000)) return;
+      void fetchSongs(userId);
+    },
     onRemote: (incoming, saved) => {
       const state = acceptRemote(remoteStateRef.current, incoming, saved);
       if (!state) return;
@@ -949,44 +1035,125 @@ export default function Home() {
     };
   }, [user]);
 
+  function mediaLinks(owner: string) {
+    if (linksRef.current?.owner !== owner) linksRef.current = { owner, links: new MediaLinks(owner) };
+    return linksRef.current!.links;
+  }
+
+  function showSongs(owner: string, list: Song[]) {
+    const available = list.filter(song => !deletedSongs.current.has(song.id));
+    // Nothing new: keep the same objects, so the page has nothing to redraw.
+    setSongs(shown => (JSON.stringify(shown) === JSON.stringify(available) ? shown : available));
+    setLoadedLibrary(owner);
+    setLikedSongIds(available.filter(song => song.is_liked).map(song => song.id));
+  }
+
+  /** Opens with the library from the last visit while the account's own copy loads. */
+  function showCachedLibrary(owner: string) {
+    const rows = readLibrary(owner);
+    if (!rows.length) return;
+    const version = libraryVersion.current;
+    const links = mediaLinks(owner);
+    void resolveMedia<Song>(rows, async paths => links.known(paths)).then(list => {
+      if (libraryVersion.current !== version + 1 || accountRef.current !== owner || libraryReadAt.current) return;
+      // Links from the last visit may have run out. Without any, wait for the new ones.
+      if (list.some(song => song.url)) showSongs(owner, list);
+    });
+  }
+
   const fetchSongs = async (userId = user?.id) => {
     if (!userId) return;
     const version = ++libraryVersion.current;
+    readingLibrary.current = true;
     setLibraryError(null);
     try {
-      const { data, error } = await supabase
-        .from('songs')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      if (data) {
-        if (libraryVersion.current !== version) return;
-        const media = supabase.storage.from('media');
-        const privateSongs = await resolveMedia<Song>(data, async paths => {
-          const result = await media.createSignedUrls(paths, 86400);
+      const rows = await readAllRows<Song>(async (from, to) => {
+        const { data, error } = await supabase
+          .from('songs')
+          .select('id, title, artist, album, year, genre, url, cover_url, is_liked, plays, created_at, user_id')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(from, to);
+        if (error) throw error;
+        return data;
+      });
+      if (libraryVersion.current !== version) return;
+      const links = mediaLinks(userId);
+      const used = new Set<string>();
+      const media = supabase.storage.from('media');
+      const privateSongs = await resolveMedia<Song>(rows, paths => {
+        for (const path of paths) used.add(path);
+        return links.sign(paths, async stale => {
+          const result = await media.createSignedUrls(stale, LINK_SECONDS);
           if (result.error) throw result.error;
           return result.data;
         });
-        if (libraryVersion.current !== version) return;
-        const availableSongs = privateSongs.filter(song => !deletedSongs.current.has(song.id));
-        setSongs(availableSongs);
-        setLoadedLibrary(userId);
-        const likedIds = availableSongs.filter((s: Song) => s.is_liked).map((s: Song) => s.id);
-        setLikedSongIds(likedIds);
-      }
+      });
+      if (libraryVersion.current !== version) return;
+      libraryReadAt.current = Date.now();
+      showSongs(userId, privateSongs);
+      links.save(used);
+      saveLibrary(userId, rows);
     } catch (e) {
       if (libraryVersion.current !== version) return;
       console.error("Failed to fetch songs from Supabase", e);
-      setSongs([]);
-      setLikedSongIds([]);
+      // Music already on the screen stays there: one dropped request must not empty the library.
+      if (songsRef.current.length) return;
       setLibraryError(e instanceof Error ? e.message : 'Your library could not be loaded.');
+    } finally {
+      if (libraryVersion.current === version) readingLibrary.current = false;
     }
   };
 
+  /** Saves a change to the library. A read that started before it would undo it on screen, so that read is repeated. */
+  async function changeLibrary<T>(change: () => Promise<T>): Promise<T> {
+    const owner = accountRef.current;
+    const interrupted = readingLibrary.current;
+    libraryVersion.current++;
+    readingLibrary.current = false;
+    try {
+      const result = await change();
+      if (accountRef.current === owner) connect.libraryChanged();
+      return result;
+    } finally {
+      if (interrupted && owner && accountRef.current === owner) void fetchSongs(owner);
+    }
+  }
+
+  // Music added or changed on another device shows up when this one is opened again.
+  useEffect(() => {
+    if (!userId) return;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible' || readingLibrary.current) return;
+      if (Date.now() - libraryReadAt.current > 60_000) void fetchSongs(userId);
+    };
+    const offline = () => setNotice('You’re offline. Music needs an internet connection.');
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', offline);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', offline);
+    };
+  }, [userId]);
+
+  // Keep the player and queue on the newest title, cover and link of each song.
+  useEffect(() => {
+    const byId = new Map(songs.map(song => [song.id, song]));
+    setQueue(list => (list.some(song => byId.has(song.id) && byId.get(song.id) !== song)
+      ? list.map(song => byId.get(song.id) ?? song) : list));
+    setCurrentSong(current => {
+      const fresh = current && byId.get(current.id);
+      if (!fresh || !current || (['title', 'artist', 'album', 'year', 'cover_url'] as const).every(key => fresh[key] === current[key])) return current;
+      return { ...fresh, url: current.url };
+    });
+  }, [songs]);
+
   const saves = useBackgroundSaves(userId, () => {
     if (userId && accountRef.current === userId) {
-      void fetchSongs(userId);
+      void fetchSongs(userId).then(() => connect.libraryChanged());
       setNotice('Saved to Apollo');
     }
   });
@@ -999,7 +1166,7 @@ export default function Home() {
 
     let removed: Awaited<ReturnType<typeof deleteSong>>;
     try {
-      removed = await deleteSong(id, userId);
+      removed = await changeLibrary(() => deleteSong(id, userId));
     } catch (error) {
       console.error('Song deletion failed', error);
       if (accountRef.current === userId) {
@@ -1047,7 +1214,6 @@ export default function Home() {
   const toggleLike = async (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (!user) return;
-    const version = libraryVersion.current;
     const isCurrentlyLiked = likedSongIds.includes(id);
     const newLikedState = !isCurrentlyLiked;
 
@@ -1059,18 +1225,32 @@ export default function Home() {
     );
 
     try {
-      const { error } = await supabase.from('songs').update({ is_liked: newLikedState }).eq('id', id).eq('user_id', user.id);
-      if (error) throw error;
+      await changeLibrary(async () => {
+        const { error } = await supabase.from('songs').update({ is_liked: newLikedState }).eq('id', id).eq('user_id', user.id);
+        if (error) throw error;
+      });
     } catch (err) {
-      if (version !== libraryVersion.current) return;
-      setNotice("Couldn't update favorites. Refreshing library…");
-      void fetchSongs(user.id);
+      if (accountRef.current !== user.id) return;
+      setNotice('Couldn’t update your favorites. Check your connection and try again.');
+      setLikedSongIds(prev => (newLikedState ? prev.filter(item => item !== id) : [...prev, id]));
+      setSongs(prev => prev.map(s => s.id === id ? { ...s, is_liked: isCurrentlyLiked } : s));
       console.error("Failed to update like status in Supabase", err);
     }
   };
 
-  const playSong = (song: Song, fromLibrary = false) => {
-    if (!user || song.user_id !== user.id) return;
+  /** Counts one more play, here and in the account. */
+  const countPlay = (id: string) => {
+    const account = userIdRef.current;
+    const plays = (songsByIdRef.current.get(id)?.plays || 0) + 1;
+    setSongs(prev => prev.map(s => s.id === id ? { ...s, plays } : s));
+    if (account) void supabase.from('songs').update({ plays }).eq('id', id).eq('user_id', account).then(({ error }) => {
+      if (error) console.error('Failed to update play count in Supabase', error);
+    });
+  };
+
+  const playSong = (chosen: Song, fromLibrary = false) => {
+    if (!user || chosen.user_id !== user.id) return;
+    const song = songsByIdRef.current.get(chosen.id) ?? chosen;
     if (!song.url) {
       setNotice('Audio unavailable. Reload your library to try again.');
       return;
@@ -1115,11 +1295,6 @@ export default function Home() {
     setCurrentSong(song);
     currentSongRef.current = song;
 
-    const updatedPlays = (song.plays || 0) + 1;
-    setSongs(prev =>
-      prev.map(s => s.id === song.id ? { ...s, plays: updatedPlays } : s)
-    );
-
     const claimNow = sharedNow();
     connect.claimedAtRef.current = claimNow;
     if (audioRef.current) {
@@ -1143,14 +1318,7 @@ export default function Home() {
     });
     if (claimed) broadcastClaim(claimed);
 
-    void supabase
-      .from('songs')
-      .update({ plays: updatedPlays })
-      .eq('id', song.id)
-      .eq('user_id', user.id)
-      .then(({ error }) => {
-        if (error) console.error("Failed to update play count in Supabase", error);
-      });
+    countPlay(song.id);
   };
 
   const togglePlay = () => {
@@ -1181,25 +1349,26 @@ export default function Home() {
     }
   };
 
-  const addToQueue = (song: Song, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+  const addToQueue = (song: Song, next = false) => {
+    const place = <T,>(list: T[], item: T) => (next ? [item, ...list] : [...list, item]);
+    const added = next ? 'Playing next' : 'Added to queue';
     const remote = remoteStateRef.current;
     const dev = selfDeviceRef.current;
     if (remote && dev && remote.activeDeviceId !== dev.id && isRemoteDeviceOnline) {
-      sendCommand(remote.activeDeviceId, { type: 'add_queue', songId: song.id });
-      const nextRemote = changeRemote(remote, { queueIds: [...remote.queueIds, song.id] });
+      sendCommand(remote.activeDeviceId, { type: 'add_queue', songId: song.id, next });
+      const nextRemote = changeRemote(remote, { queueIds: place(remote.queueIds, song.id) });
       remoteStateRef.current = nextRemote;
       setRemoteState(nextRemote);
-      setNotice('Added to queue');
+      setNotice(added);
       return;
     }
     setQueue(prev => {
-      const updated = [...prev, song];
+      const updated = place(prev, song);
       queueRef.current = updated;
       if (currentSongRef.current) publishLocalState({ queueIds: updated.map(item => item.id) }, true);
       return updated;
     });
-    setNotice('Added to queue');
+    setNotice(added);
   };
 
   const removeFromQueue = (index: number) => {
@@ -1364,22 +1533,51 @@ export default function Home() {
 
   // A new order means a new choice of next track.
   useEffect(() => { upNextRef.current = null; }, [isShuffle, repeatMode, playOrder]);
+  useEffect(() => { playedRef.current.clear(); }, [playOrder]);
+  useEffect(() => {
+    const id = currentSong?.id;
+    if (!id) return;
+    playedRef.current.add(id);
+    if (trailRef.current.at(-1) !== id) trailRef.current = [...trailRef.current.slice(-199), id];
+  }, [currentSong?.id, playOrder]);
 
   function stepTrack(step: number, automatic = false) {
     if (!currentSong || !playingList.length) return;
     const index = playingList.findIndex(track => track.id === currentSong.id);
     const count = playingList.length;
     if (automatic && !isShuffle && repeatMode === 'off' && index === count - 1) return;
-    const offset = isShuffle && step > 0 && count > 1 ? 1 + Math.floor(Math.random() * (count - 1)) : step;
     // Play the track that was already chosen and downloaded, so shuffle and the download agree.
-    const planned = automatic && upNextRef.current?.afterId === currentSong.id
+    const planned = (automatic || (isShuffle && step > 0)) && upNextRef.current?.afterId === currentSong.id
       ? playingList.find(item => item.id === upNextRef.current?.songId)
       : undefined;
-    const track = planned ?? playingList[(index + offset + count) % count];
+    const track = planned ?? (isShuffle && step > 0 ? chooseShuffled(playingList, currentSong.id, playedRef.current) : null)
+      ?? playingList[(index + step + count) % count];
     if (track.id === currentSong.id && audioRef.current) {
       audioRef.current.currentTime = 0;
       if (audioRef.current.paused) togglePlay();
     } else playSong(track);
+  }
+
+  /** Back to the start of a song that is under way, otherwise to the one before it. */
+  function stepBack() {
+    const player = audioRef.current;
+    if (player && currentSong && player.currentTime > 3) {
+      player.currentTime = 0;
+      return;
+    }
+    const trail = trailRef.current;
+    if (isShuffle && trail.at(-1) === currentSong?.id) {
+      // Songs deleted since they played are passed over.
+      let at = trail.length - 2;
+      while (at >= 0 && (!songsById.has(trail[at]) || trail[at] === currentSong?.id)) at--;
+      const before = at >= 0 ? songsById.get(trail[at]) : undefined;
+      if (before) {
+        trailRef.current = trail.slice(0, at + 1);
+        playSong(before);
+        return;
+      }
+    }
+    stepTrack(-1);
   }
 
   function playQueuedTrack(index: number) {
@@ -1427,7 +1625,7 @@ export default function Home() {
       sendCommand(remote.activeDeviceId, { type: 'prev' });
       return;
     }
-    stepTrack(-1);
+    stepBack();
   };
 
   const handleSongEnd = () => {
@@ -1473,12 +1671,13 @@ export default function Home() {
         else stepTrack(1);
         break;
       case 'prev':
-        stepTrack(-1);
+        stepBack();
         break;
       case 'play_song': {
         const track = songsByIdRef.current.get(command.songId);
         if (track?.url) {
           startLocalPlayback(track, 0, command.autoPlay !== false);
+          if (command.autoPlay !== false) countPlay(track.id);
           publishLocalState({ songId: track.id, positionSec: 0, isPlaying: command.autoPlay !== false }, true);
         }
         break;
@@ -1504,7 +1703,7 @@ export default function Home() {
       case 'add_queue': {
         const track = songsByIdRef.current.get(command.songId);
         if (track) {
-          const updated = [...queueRef.current, track];
+          const updated = command.next ? [track, ...queueRef.current] : [...queueRef.current, track];
           setQueue(updated);
           queueRef.current = updated;
           publishLocalState({ queueIds: updated.map(item => item.id) }, true);
@@ -1543,6 +1742,7 @@ export default function Home() {
           setQueue(updated);
           queueRef.current = updated;
           startLocalPlayback(track, 0, true);
+          countPlay(track.id);
           publishLocalState({ songId: track.id, positionSec: 0, isPlaying: true, queueIds: updated.map(item => item.id) }, true);
         }
         break;
@@ -1622,7 +1822,7 @@ export default function Home() {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentSong.title,
         artist: currentSong.artist,
-        album: currentSong.album || "Apollo 999",
+        album: currentSong.album || 'Apollo',
         artwork: [
           { src: cover(currentSong) }
         ]
@@ -1707,9 +1907,10 @@ export default function Home() {
   const resignSong = async (song: Song): Promise<string | null> => {
     const path = storagePathFromSignedUrl(song.url);
     if (!path) return null;
-    const { data, error } = await supabase.storage.from('media').createSignedUrl(path, 86400);
+    const { data, error } = await supabase.storage.from('media').createSignedUrl(path, LINK_SECONDS);
     if (error || !data?.signedUrl) return null;
     const url = data.signedUrl;
+    if (song.user_id) mediaLinks(song.user_id).set(path, url);
     setSongs(prev => prev.map(item => item.id === song.id ? { ...item, url } : item));
     if (currentSongRef.current?.id === song.id) currentSongRef.current = { ...currentSongRef.current, url };
     return url;
@@ -1721,7 +1922,7 @@ export default function Home() {
   const preloadNext = async () => {
     const current = currentSongRef.current;
     if (!current || remoteStateRef.current) return;
-    const next = chooseAutoNext(queue, playingList, current.id, { shuffle: isShuffle, repeat: repeatMode });
+    const next = chooseAutoNext(queue, playingList, current.id, { shuffle: isShuffle, repeat: repeatMode, played: playedRef.current });
     if (!next) {
       upNextRef.current = null;
       return;
@@ -1876,6 +2077,9 @@ export default function Home() {
       publishLocalState({ isPlaying: false }, true);
     }
   };
+
+  const pageTitle = displaySong && displayPlaying ? `${displaySong.title} · ${displaySong.artist}` : 'Apollo';
+  useEffect(() => { document.title = pageTitle; }, [pageTitle]);
 
   const favorites = useMemo(() => new Set(likedSongIds), [likedSongIds]);
   const mix = useMemo(() => dailyMix(songs, day), [songs, day]);
@@ -2219,6 +2423,7 @@ export default function Home() {
             ) : (
               <TrackList songs={visibleSongs} view={viewMode} currentId={displaySong?.id} playing={displayPlaying} favorites={favorites}
                 onPlay={song => playSong(song, true)} onQueue={addToQueue} onLike={toggleLike}
+                onNext={song => addToQueue(song, true)} onList={setSongToList} onEdit={setSongToEdit}
                 onDelete={song => { setDeleteError(''); setSongToDelete(song); }}/>
             )}
             {visibleSongs.length < displayedSongs.length &&
@@ -2316,6 +2521,8 @@ export default function Home() {
                   <h2 title={displaySong.title} data-size={nowTitle.length > 44 ? 'small' : nowTitle.length > 20 ? 'medium' : 'large'}>{nowTitle}</h2>
                   <p>{displaySong.artist}{displaySong.album ? `, ${displaySong.album}` : ''}</p>
                 </div>
+                <button className={styles.icon} aria-label="Add to playlist" title="Add to playlist"
+                  onClick={() => { setIsMobilePlayerExpanded(false); setSongToList(displaySong); }}><ListPlus size={22}/></button>
                 {likeButton}
               </div>
               <PlaybackTime mode="full" audio={audioRef} remote={remoteTime}/>
@@ -2338,7 +2545,7 @@ export default function Home() {
               {(upcoming.length > 0 || upcomingNote) && <section className={styles.nowNext} aria-label="Up next">
                 <h3>Up next</h3>
                 {upcomingNote ? <p>{upcomingNote}</p> : upcoming.map((track, index) => <button key={index + track.id}
-                  aria-label={`Play ${track.title}`} onClick={() => (displayQueue.length ? playQueuedTrack(index) : playSong(track))}>
+                  aria-label={`Play ${spokenName(track)}`} onClick={() => (displayQueue.length ? playQueuedTrack(index) : playSong(track))}>
                   <img {...trackArt(track)} alt=""/>
                   <span><strong>{shortTitle(track.title, track.artist)}</strong>{track.artist}</span>
                 </button>)}
@@ -2390,7 +2597,7 @@ export default function Home() {
                   onChange={event => setAuthEmail(event.target.value)}/>
               </label>}
               {authMode !== 'forgot' && <label className={styles.field}>{authMode === 'recovery' ? 'New password' : 'Password'}
-                <input type="password" className="input-cyber" value={authPassword} minLength={8} required
+                <input type="password" className="input-cyber" value={authPassword} minLength={authMode === 'signin' ? undefined : 8} required
                   placeholder={authMode === 'signin' ? undefined : 'At least 8 characters'}
                   autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
                   onChange={event => setAuthPassword(event.target.value)}/>
@@ -2412,7 +2619,7 @@ export default function Home() {
           <button className={styles.close} aria-label="Close queue" onClick={() => setIsQueueOpen(false)}><X size={20}/></button>
         </div>
         {displaySong && (
-          <button className={styles.queuedNow} style={{ marginTop: 0 }} aria-label={(displayPlaying ? 'Pause ' : 'Play ') + displaySong.title} onClick={togglePlay}>
+          <button className={styles.queuedNow} style={{ marginTop: 0 }} aria-label={(displayPlaying ? 'Pause ' : 'Play ') + spokenName(displaySong)} onClick={togglePlay}>
             <img {...trackArt(displaySong)} alt=""/>
             <span><small>{isRemoteActive ? `Playing on ${activeDeviceName}` : 'Now playing'}</small><strong>{displaySong.title}</strong>{displaySong.artist}</span>
             <Playing moving={displayPlaying}/>
@@ -2423,7 +2630,7 @@ export default function Home() {
             <div className={styles.queueHint}><ListMusic size={30}/>Nothing queued yet.<br/>Add a song from its options to play it next.</div>
           ) : displayQueue.map((item, idx) => (
             <div key={item.id + '-' + idx} className={styles.queueRow}>
-              <button className={styles.queuedTrack} aria-label={'Play ' + item.title} onClick={() => playQueuedTrack(idx)}>
+              <button className={styles.queuedTrack} aria-label={'Play ' + spokenName(item)} onClick={() => playQueuedTrack(idx)}>
                 <img {...trackArt(item)} alt="" loading="lazy"/>
                 <span><strong>{item.title}</strong>{item.artist}</span>
               </button>
@@ -2467,6 +2674,34 @@ export default function Home() {
             <button type="button" className={ui.deleteButton} disabled={deleting}
               onClick={() => void confirmDeleteSong()}>{deleting ? 'Deleting…' : 'Delete song'}</button>
           </div>
+        </>}
+      </Sheet>
+
+      <Sheet label="Edit song" open={!!songToEdit} dismissable={false} onClose={() => setSongToEdit(null)}>
+        {songToEdit && <EditSong key={songToEdit.id} song={songToEdit} onClose={() => setSongToEdit(null)} onSave={details => saveSong(songToEdit, details)}/>}
+      </Sheet>
+
+      <Sheet label="Add to playlist" className={ui.editor} open={!!songToList} onClose={() => setSongToList(null)}>
+        {songToList && <>
+          <div className={styles.head} data-sheet-drag>
+            <h2>Add to playlist</h2>
+            <button className={styles.close} aria-label="Close" onClick={() => setSongToList(null)}><X size={20}/></button>
+          </div>
+          <div className={ui.listing}>
+            <img {...trackArt(songToList)} alt=""/><span>{songToList.title}<small>{songToList.artist}</small></span>
+          </div>
+          {playlists.length > 0 && <section>
+            {playlists.map(playlist => {
+              const chosen = playlist.songIds.includes(songToList.id);
+              return <button key={playlist.id} aria-pressed={chosen} disabled={!!listing} onClick={() => void toggleInPlaylist(playlist, songToList)}>
+                <b><ListMusic size={20}/></b>
+                <span>{playlist.name}<small>{playlist.songIds.length} {playlist.songIds.length === 1 ? 'track' : 'tracks'}</small></span>
+                <i>{chosen ? <Check size={15} strokeWidth={3}/> : <Plus size={15}/>}</i>
+              </button>;
+            })}
+          </section>}
+          {playlistError && <p className={ui.deleteError} role="alert">{playlistError}</p>}
+          <button className="btn-cyber-outline" onClick={() => { const song = songToList; setSongToList(null); openPlaylist(undefined, song); }}><Plus size={16}/>New playlist</button>
         </>}
       </Sheet>
 
@@ -2518,7 +2753,7 @@ export default function Home() {
           onSuccess={(added, failed) => {
             setIsModalOpen(false);
             setDroppedFiles([]);
-            fetchSongs();
+            void fetchSongs().then(() => connect.libraryChanged());
             setNotice(`Added ${added} ${added === 1 ? 'track' : 'tracks'}.` + (failed ? ` ${failed} couldn’t be uploaded. Try adding ${failed === 1 ? 'it' : 'them'} again.` : ''));
           }}
         />}
@@ -2665,11 +2900,11 @@ function UploadModal({
     try {
       let globalCoverUrl = null;
       if (cover) {
-        const cleanCoverName = sanitizeStorageKey(cover.name);
-        const coverPath = `${user.id}/covers/${Date.now()}-global-${cleanCoverName}`;
+        const image = await shrinkCover(cover);
+        const coverPath = `${user.id}/covers/${crypto.randomUUID()}.${coverExtension(image.type)}`;
         const { error: coverError } = await supabase.storage
           .from('media')
-          .upload(coverPath, cover, { upsert: true });
+          .upload(coverPath, image, { contentType: image.type || 'image/jpeg', cacheControl: '31536000' });
           
         if (coverError) throw coverError;
         globalCoverUrl = coverPath;
@@ -2685,7 +2920,7 @@ function UploadModal({
           
           const { error: musicError } = await supabase.storage
             .from('media')
-            .upload(musicPath, item.file, { upsert: true });
+            .upload(musicPath, item.file, { contentType: item.file.type || audioMimeType(item.file.name, ''), cacheControl: '31536000' });
             
           if (musicError) {
             throw musicError;
@@ -2694,10 +2929,11 @@ function UploadModal({
           let trackCoverUrl = globalCoverUrl;
           if (item.coverBlob && !globalCoverUrl) {
             try {
-              const coverPath = `${user.id}/covers/${Date.now()}-${i}-embedded.jpg`;
+              const image = await shrinkCover(item.coverBlob);
+              const coverPath = `${user.id}/covers/${crypto.randomUUID()}.${coverExtension(image.type)}`;
               const { error: itemCoverErr } = await supabase.storage
                 .from('media')
-                .upload(coverPath, item.coverBlob, { contentType: item.coverBlob.type || 'image/jpeg', upsert: true });
+                .upload(coverPath, image, { contentType: image.type || 'image/jpeg', cacheControl: '31536000' });
               
               if (!itemCoverErr) {
                 trackCoverUrl = coverPath;
@@ -2771,8 +3007,15 @@ function UploadModal({
         const chunkSize = 50;
         for (let i = 0; i < validResults.length; i += chunkSize) {
           const chunk = validResults.slice(i, i + chunkSize);
-          const { error: dbError } = await supabase.from('songs').insert(chunk);
-          if (dbError) throw dbError;
+          const { error: dbError, status } = await supabase.from('songs').insert(chunk);
+          if (dbError) {
+            // Clearly refused, so nothing in the library uses these files. After a dropped connection it might.
+            if (status >= 400 && status < 500) {
+              const unused = validResults.slice(i).flatMap(item => [item.url, item.cover_url]).filter((path): path is string => !!path);
+              void supabase.storage.from('media').remove([...new Set(unused)]);
+            }
+            throw dbError;
+          }
         }
       }
 

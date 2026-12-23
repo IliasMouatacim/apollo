@@ -32,7 +32,7 @@ export function chooseAutoNext<T extends TrackRef>(
   queue: T[],
   list: T[],
   currentId: string | undefined,
-  options: { shuffle: boolean; repeat: 'off' | 'all' | 'track' },
+  options: { shuffle: boolean; repeat: 'off' | 'all' | 'track'; played?: Set<string> },
   random = Math.random,
 ): T | null {
   if (options.repeat === 'track') return null;
@@ -40,11 +40,27 @@ export function chooseAutoNext<T extends TrackRef>(
   if (!currentId || !list.length) return null;
   const index = list.findIndex(track => track.id === currentId);
   if (index === -1) return null;
-  const count = list.length;
-  if (!options.shuffle && options.repeat === 'off' && index === count - 1) return null;
-  const offset = options.shuffle && count > 1 ? 1 + Math.floor(random() * (count - 1)) : 1;
-  const next = list[(index + offset) % count];
+  if (options.shuffle) return chooseShuffled(list, currentId, options.played, random);
+  if (options.repeat === 'off' && index === list.length - 1) return null;
+  const next = list[(index + 1) % list.length];
   return next.id === currentId ? null : next;
+}
+
+/**
+ * A random track that hasn't had its turn yet, so shuffle goes through the
+ * whole list before anything repeats. Starts over once everything has played.
+ */
+export function chooseShuffled<T extends TrackRef>(
+  list: T[], currentId: string | undefined, played: Set<string> = new Set(), random = Math.random,
+): T | null {
+  const others = list.filter(track => track.id !== currentId);
+  let waiting = others.filter(track => !played.has(track.id));
+  if (!waiting.length) {
+    played.clear();
+    if (currentId) played.add(currentId);
+    waiting = others;
+  }
+  return waiting[Math.floor(random() * waiting.length)] ?? null;
 }
 
 /** When to start downloading the next track: this close to the end of the current one. */

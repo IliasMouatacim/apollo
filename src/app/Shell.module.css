@@ -82,6 +82,12 @@
 .editor section img { width: 44px; height: 44px; object-fit: cover; border-radius: var(--art-radius); }
 .editor section i { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; color: var(--text-secondary); transition: background-color .16s ease, color .16s ease; }
 .editor section [aria-pressed=true] i { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+/* Reads as a caption for the choices below it, not as one of them. */
+.listing { display: flex; align-items: center; gap: 12px; min-width: 0; padding-bottom: 14px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 600; }
+.listing img { width: 48px; height: 48px; object-fit: cover; border-radius: var(--art-radius); }
+.listing span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.listing small { font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.editor section b { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: var(--art-radius); background: var(--accent-glow); color: var(--accent); }
 .editor footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
 .editor footer button { min-height: 36px; font-size: 14px; font-weight: 600; color: var(--danger); }
 @media (max-width: 1230px) {

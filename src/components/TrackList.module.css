@@ -33,7 +33,7 @@
 .tracks[data-view=grid] .track > button.like:not(.play) { right: 28px; }
 
 .menu {
-  position: fixed; inset: var(--top) var(--x) var(--bottom) auto; margin: 0; width: 236px; padding: 6px;
+  position: fixed; inset: var(--top) var(--x) var(--bottom) auto; margin: 0; width: 236px; max-height: calc(100dvh - 16px); overflow-y: auto; padding: 6px;
   border: 1px solid var(--line); border-radius: min(var(--panel-radius), 18px); background: var(--bg-elevated); color: var(--text-primary);
   box-shadow: 0 14px 44px #0006; opacity: 0; transform: translateY(-6px) scale(.97); transform-origin: top right;
   transition: opacity .14s ease, transform .2s var(--ease), overlay .2s allow-discrete, display .2s allow-discrete;

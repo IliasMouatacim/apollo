@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { ArrowUpRight, AudioLines, ChevronLeft, ChevronRight, Heart, ListMusic, MonitorSpeaker, Music2, Pause, Play, Plus, Search, Shuffle, Upload } from 'lucide-react';
 import Playing from './Playing';
 import ui from './MusicHome.module.css';
-import { trackArt, type Song, type Playlist } from './track-art';
+import { spokenName, trackArt, type Song, type Playlist } from './track-art';
 
 type HomeProps = {
   mix: Song[];
@@ -111,7 +111,7 @@ export default function MusicHome(props: HomeProps) {
         <div className={ui.shelf} ref={shelf}>
           {songs.slice(0, 12).map(song => {
             const active = song.id === currentId && playing;
-            return <button key={song.id} onClick={() => props.onPlay(song, songs)} aria-label={(active ? 'Pause ' : 'Play ') + song.title} data-active={active} data-current={song.id === currentId}>
+            return <button key={song.id} onClick={() => props.onPlay(song, songs)} aria-label={(active ? 'Pause ' : 'Play ') + spokenName(song)} data-active={active} data-current={song.id === currentId}>
               <span className={ui.cover}>
                 <img {...trackArt(song)} alt="" loading="lazy" decoding="async" />
                 <span>{active ? <Pause size={18} fill="currentColor"/> : <Play size={18} fill="currentColor"/>}</span>
@@ -125,7 +125,7 @@ export default function MusicHome(props: HomeProps) {
         {mostPlayed.length > 0 && <section>
           <div className={ui.heading}><h2>On repeat</h2></div>
           {mostPlayed.slice(0,5).map((song,index) => <div key={song.id} className={ui.row} data-current={song.id === currentId}>
-            <button onClick={() => props.onPlay(song, mostPlayed)} aria-label={(song.id === currentId && playing ? 'Pause ' : 'Play ') + song.title}>
+            <button onClick={() => props.onPlay(song, mostPlayed)} aria-label={(song.id === currentId && playing ? 'Pause ' : 'Play ') + spokenName(song)}>
               <span className={ui.rank}>{song.id === currentId ? <Playing moving={playing}/> : index + 1}</span>
               <img {...trackArt(song)} alt="" loading="lazy"/>
               <span><strong>{song.title}</strong><small>{song.artist}</small></span>

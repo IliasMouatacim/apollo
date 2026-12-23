@@ -19,9 +19,9 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 | Home | Play or shuffle **Daily Mix**, a daily selection of up to 25 playable tracks from your library. Tap the list beside Shuffle to see its tracks. |
 | Recently added | Swipe through your newest 12 covers, tap one to play, or choose **See all** to open Library. Tracks without covers use abstract placeholders. |
 | On repeat | Play or queue up to five of your most-played songs. This section appears after you start playing music. |
-| Library | Switch between list and grid, and filter or sort your collection. Open **More options** (the three dots) beside a song to queue, favorite or delete it. |
-| Favorites | Tap a heart beside a track or in the player to save or remove a favorite. |
-| Playlists | Choose **New playlist** in Home or Library. Give it a name, select tracks and save. Open a playlist and tap **Edit** to rename it, change the selection or delete it. Playlists sync to every device you're signed in on. Ones made before syncing are added from each device the first time it opens Apollo. |
+| Library | Switch between list and grid, and filter or sort your collection. Open **More options** (the three dots) beside a song to play it next, queue it, add it to a playlist, favorite it, edit its details or delete it. **Edit details** changes the title, artist, album, year and cover. |
+| Favorites | Tap a heart beside a track or in the player to save or remove a favorite. Songs and favorites changed on one device show up on the others. |
+| Playlists | Choose **New playlist** in Home or Library. Give it a name, select tracks and save. To add one song, choose **Add to playlist** from its three dots or from Now Playing. Open a playlist and tap **Edit** to rename it, change the selection or delete it. Playlists sync to every device you're signed in on. Ones made before syncing are added from each device the first time it opens Apollo. |
 | Profile | Tap your initial or the person icon at the top right to sign in, register, sign out or open **Connected devices**. |
 
 ## Getting music into Apollo
@@ -40,8 +40,8 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 
 ## Listening
 
-- Tap a track or cover to play or pause. Tap the mini-player artwork or title to open **Now Playing**. Drag the timeline to seek. Shuffle changes the order. Repeat cycles through off, all and one track.
-- **Play all** follows the current collection and sort order. Tap the plus beside a track, or its three dots on a phone, to add it to the queue. In **Now Playing** on a phone, drag the cover down to close it. Open the list icon at the top to play, move, remove or clear queued tracks. The queue takes priority over normal playback.
+- Tap a track or cover to play or pause. Tap the mini-player artwork or title to open **Now Playing**. Drag the timeline to seek. Shuffle plays every track once before any repeats. Previous goes back to the start of a track, or to the one before it within the first three seconds. Repeat cycles through off, all and one track.
+- **Play all** follows the current collection and sort order. Tap the plus beside a track, or its three dots on a phone, to add it to the queue. **Play next** in the same menu puts it first. In **Now Playing** on a phone, drag the cover down to close it. Open the list icon at the top to play, move, remove or clear queued tracks. The queue takes priority over normal playback.
 - **Connect** lets every device signed into your account see what's playing and control it. Tap the speaker icon at the top, in the player or in Profile → **Connected devices** to see devices that have Apollo open. Choose one to move playback there, with the same track, position, queue, shuffle, repeat and volume. When music plays elsewhere, a banner shows the device. Your controls then act on that device until you tap **Switch to this device**. Each browser shows up as one device. If Apollo is open in several tabs, only one plays at a time. The others show **Playing in another tab** and a **Play in this tab** button. Tap the pencil next to **This device** to rename it. A browser may need a tap before audio can start.
 - On desktop, when focus is outside a control, Space plays or pauses, the arrow keys seek ten seconds and Shift plus an arrow skips tracks. On supported devices, lock-screen media controls can also control playback.
 
@@ -50,14 +50,14 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 | Location | Data |
 | --- | --- |
 | Your Apollo account | Uploaded music, saved recordings, covers, favorites, playlists, play counts, your design and an encrypted Apify connection if enabled |
-| This browser on this device | Your volume, list or grid view, and a copy of your playlists for a faster start |
+| This browser on this device | Your volume, list or grid view, and a copy of your song list and playlists for a faster start. The copy is removed when you sign out. |
 | Current open session | Queue, current playback, speed, search results and an optional Yout key |
 | Your Apollo account, briefly | The last playing track, position, queue and active device for Connect. It's ignored after 30 minutes paused or 2 hours playing. |
 | Device storage | Files explicitly downloaded through the browser |
 
-In Safari on iPhone, tap **Share → Add to Home Screen**. In Chrome on Android, use **Install app** or **Add to Home screen**. Apollo needs internet access to search, stream account tracks, upload and convert music. Download files separately if you need to listen offline.
+In Safari on iPhone, tap **Share → Add to Home Screen**. In Chrome on Android, use **Install app** or **Add to Home screen**. The website still opens without a connection and shows your library, but Apollo needs internet access to search, stream account tracks, upload and convert music. Download files separately if you need to listen offline.
 
-**Lock screen shortcuts** come with the iPhone app installed through SideStore, not the Home Screen bookmark. Hold down on the lock screen, tap **Customize**, then add Apollo, Search, Favorites or Daily Mix under the clock (iOS 16 or later) or in the bottom corners (iOS 18 or later). Daily Mix starts playing when Apollo opens. When SideStore asks about app extensions, keep them.
+**Lock screen shortcuts** come with the iPhone app, installed with Sideloadly or SideStore, not with the Home Screen bookmark. Hold down on the lock screen, tap **Customize**, then add Apollo, Search, Favorites or Daily Mix under the clock (iOS 16 or later) or in the bottom corners (iOS 18 or later). Daily Mix starts playing when Apollo opens. If the installer asks about app extensions, keep them.
 
 ## How it's built
 
