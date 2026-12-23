@@ -1,3 +1,5 @@
+import { sharpCover } from '../lib/video-cover';
+
 export type Song = {
   id: string;
   title: string;
@@ -27,7 +29,7 @@ export function spokenName(song: Song) {
 }
 
 export function cover(song: Song) {
-  return song.cover_url || sleeve(song);
+  return song.cover_url ? sharpCover(song.cover_url) : sleeve(song);
 }
 
 function sleeve(song: Song) {
@@ -41,8 +43,10 @@ export function trackArt(song: Song) {
     src: cover(song),
     onError: (event: React.SyntheticEvent<HTMLImageElement>) => {
       const image = event.currentTarget;
-      const fallback = sleeve(song);
-      if (image.getAttribute('src') !== fallback) image.src = fallback;
+      const shown = image.getAttribute('src');
+      // A YouTube song still has its small picture when the sharp one can't be made.
+      const fallback = song.cover_url && shown === sharpCover(song.cover_url) && shown !== song.cover_url ? song.cover_url : sleeve(song);
+      if (shown !== fallback) image.src = fallback;
     },
   };
 }

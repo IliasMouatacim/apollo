@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Image as ImageIcon, X } from 'lucide-react';
-import { cover, trackArt, type Song } from './track-art';
+import { trackArt, type Song } from './track-art';
 import styles from '@/app/page.module.css';
 
 /** `cover`: a new image, null to remove the current one, or undefined to keep it. */
@@ -57,7 +57,7 @@ export default function EditSong({ song, onClose, onSave }: {
           <button type="button" className="btn-cyber-outline" disabled={saving} onClick={() => picker.current?.click()}>
             <ImageIcon size={17}/>{song.cover_url || image ? 'Change cover' : 'Add a cover'}
           </button>
-          {(image || (image === undefined && song.cover_url && cover(song) === song.cover_url)) &&
+          {(image || (image === undefined && song.cover_url)) &&
             <button type="button" className={styles.textButton} disabled={saving} onClick={() => setImage(null)}>Remove cover</button>}
         </div>
       </div>
