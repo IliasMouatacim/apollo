@@ -1,6 +1,5 @@
-.results { padding: 12px 0 48px; overflow-wrap: anywhere; }
-.results h2 { display: flex; gap: 10px; align-items: center; font-size: clamp(21px,5.6vw,27px); }
-.results h2 svg, .results a { color: var(--accent); }
+.results { padding: 0 0 48px; overflow-wrap: anywhere; }
+.results a { color: var(--accent); }
 .results p, .results small { display: block; color: var(--text-secondary); line-height: 1.5; font-size: 13px; margin: 6px 0 12px; }
 .results article { background: var(--bg-surface); border: 1px solid var(--line); padding: 16px; margin-top: 12px; border-radius: var(--panel-radius); display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .track { display: flex; align-items: center; gap: 14px; flex: 1 1 310px; }
@@ -9,7 +8,7 @@
 .results small { margin-bottom: 0; }
 .actions { display: flex; gap: 8px; align-items: center; }
 .results button, .results a[download] { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 15px; background: var(--accent); color: var(--on-accent); border: 0; border-radius: var(--control-radius); font-size: 13px; font-weight: 650; text-decoration: none; cursor: pointer; }
-.actions button:nth-child(2), .results details > button { background: var(--soft); color: var(--text-primary); }
+.actions button:nth-child(2), .actions a[download], .results details > button { background: var(--soft); color: var(--text-primary); }
 .results summary { cursor: pointer; color: var(--accent); font-size: 14px; padding: 12px 0; }
 .results summary.connected { color: var(--accent); font-size: 13px; }
 .results > [role=status]:not(:empty) { padding: 14px 0; font-size: 15px; color: var(--text-secondary); }
@@ -40,5 +39,10 @@
 .save > svg { color:var(--accent); flex-shrink:0; }
 .save[role=alert] > svg { color:var(--danger); }
 .save button { width:44px; height:44px; }
+.save .saveAction { width:auto; flex-shrink:0; padding:0 16px; border:1px solid var(--border-glass); border-radius:var(--control-radius); background:var(--soft); color:var(--text-primary); font-weight:600; }
+@media (max-width:480px) {
+  .save:has(.saveAction) { flex-wrap:wrap; }
+  .save .saveAction { order:1; flex:1 0 100%; }
+}
 .actions [role=status] { font-size:14px; color:var(--accent); font-weight:600; }
 .pending { height: 104px; margin-top: 12px; border-radius: var(--panel-radius); }

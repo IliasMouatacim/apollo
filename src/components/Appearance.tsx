@@ -119,7 +119,6 @@ function Chooser({ id, saved, onboarding, close, onSave }: {
     onCancel={event => { event.preventDefault(); if (!saving) close(); }}
     onKeyDown={event => event.stopPropagation()}>
     <div className={ui.intro}>
-      <div className={ui.eyebrow}>Apollo &nbsp;/&nbsp; Appearance</div>
       <h2 id="appearance-heading">{onboarding ? 'Choose your look' : 'Appearance'}</h2>
       <p>{onboarding ? 'You can change this anytime in Settings.' : 'Your choice follows your account across devices.'}</p>
       {!onboarding && <button className={ui.close} aria-label="Close appearance" disabled={saving} onClick={close}><X size={20}/></button>}

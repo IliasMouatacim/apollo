@@ -81,6 +81,15 @@ export default function PlaybackTime({ audio, mode, remote }: {
     setScrub(null);
   }
 
+  /** The arrow keys skip as far as they do in the rest of Apollo, counted from where the music really is. */
+  function step(event: React.KeyboardEvent) {
+    const by = { ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10, PageUp: 30, PageDown: -30 }[event.key];
+    if (!by || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const from = remote ? interpolatePosition(remote) : audio.current?.currentTime ?? time.position;
+    seek(Math.max(0, Math.min(time.duration, from + by)));
+  }
+
   const { duration } = time;
   const position = Math.min(scrub ?? time.position, duration || 0);
   const percent = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
@@ -91,7 +100,7 @@ export default function PlaybackTime({ audio, mode, remote }: {
     <input className={styles.range} aria-label="Seek in track" type="range" min="0" max={duration} step="0.1" value={position}
       aria-valuetext={clock(position) + ' of ' + clock(duration)} disabled={!duration}
       style={{ '--elapsed': percent + '%' } as React.CSSProperties}
-      onPointerDown={() => { dragging.current = true; }} onPointerUp={release} onPointerCancel={release} onBlur={release}
+      onPointerDown={() => { dragging.current = true; }} onPointerUp={release} onPointerCancel={release} onBlur={release} onKeyDown={step}
       onChange={event => {
         const seconds = Number(event.target.value);
         if (dragging.current) setScrub(seconds);

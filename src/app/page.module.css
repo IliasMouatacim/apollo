@@ -98,6 +98,13 @@
 .nowControls .playMain { width: clamp(60px, 17vw, 74px); height: auto; aspect-ratio: 1; margin: 0; }
 .nowTools button { flex: 1; min-width: 0; height: 46px; padding: 0 12px; background: var(--soft); overflow: hidden; }
 .nowTools button[data-on=true] { color: var(--accent); border-color: var(--border-neon); }
+/* On the smallest phones the title gets the full width. Its buttons sit beside the artist. */
+@media (max-width: 360px) {
+  .nowMeta { --beside: 0px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 4px; }
+  .nowMeta > div { display: contents; }
+  .nowMeta h2 { grid-column: 1 / -1; }
+  .nowMeta p { margin-top: 0; }
+}
 @media (max-height: 670px) and (max-width: 768px) {
   .nowArt { width: min(100%, 33dvh); }
   .nowBody { gap: 8px; padding-top: 10px; }

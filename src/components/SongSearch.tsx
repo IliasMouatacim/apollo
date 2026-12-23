@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Download, Plus, MonitorPlay } from 'lucide-react';
+import { Download, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import type { Recording } from '@/lib/song-search';
 import { convert } from './YouTubeImport';
@@ -103,7 +103,6 @@ export default function SongSearch({ query, songs, apifyConnected, apifyChecking
 
   return <section className={styles.results} aria-label="YouTube results">
     {saves.banner(results)}
-    <h2><MonitorPlay size={24} /> On YouTube</h2>
     <p>Only save audio you own or have permission to download.</p>
     {apifyChecking ? <p role="status">Checking your Apify connection…</p> :
       apifyConnected ? <details><summary className={styles.connected}>Apify connected</summary><button disabled={!!pending || changingApify} onClick={() => void changeApify()}>Disconnect Apify</button></details> :
@@ -147,15 +146,13 @@ export default function SongSearch({ query, songs, apifyConnected, apifyChecking
       const prepared = ready?.id === track.id ? ready : undefined;
       return <article key={track.id}>
         <div className={styles.track}>
-          <img loading="lazy" decoding="async" alt="" src={recordingCover(track.id)} />
+          <img loading="lazy" decoding="async" alt="" src={recordingCover(track.id)}
+            onError={event => { event.currentTarget.style.visibility = 'hidden'; }}/>
           <span><strong>{track.title}</strong><small>{track.artist} · {Math.floor(track.seconds / 60)}:{String(track.seconds % 60).padStart(2, '0')}</small></span>
         </div>
         <div className={styles.actions}>
           {job && !job.error ? <span role="status">{saveMessage(job)}</span> : pending === track.id ?
             <><span role="status">{progress}</span><button onClick={() => conversion.current?.abort()}>Cancel</button></> : <>
-            {ready?.id === track.id ?
-              <a download={ready.file.name} href={ready.href}>Download again</a> :
-              <button disabled={!!pending || apifyChecking || changingApify} onClick={() => download(track)}><Download size={16}/>Download MP3</button>}
             <button disabled={!!pending || apifyChecking || changingApify || saved} onClick={() => {
               setFailed('');
               setStatus('');
@@ -164,6 +161,9 @@ export default function SongSearch({ query, songs, apifyConnected, apifyChecking
             }}>
               {saved ? 'Saved' : <><Plus size={17}/>Save to Apollo</>}
             </button>
+            {ready?.id === track.id ?
+              <a download={ready.file.name} href={ready.href}>Download again</a> :
+              <button disabled={!!pending || apifyChecking || changingApify} onClick={() => download(track)}><Download size={16}/>Download MP3</button>}
           </>}
         </div>
         {prepared && youtKey && !job && !apifyConnected && !saved && <p>Saving a new server copy uses one Yout credit.</p>}

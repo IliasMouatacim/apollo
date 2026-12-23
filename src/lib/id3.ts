@@ -30,7 +30,10 @@ export async function extractAudioMetadata(file: File): Promise<ParsedAudioMetad
   };
 }
 
-const bytes = async (file: Blob, from: number, length: number) =>
+/** A file, or anything else that can be read in parts. */
+export type Readable = { size: number; slice(from: number, to: number): { arrayBuffer(): Promise<ArrayBuffer> } };
+
+const bytes = async (file: Readable, from: number, length: number) =>
   new Uint8Array(await file.slice(from, from + length).arrayBuffer());
 const uint32 = (b: Uint8Array, at: number) => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
 const uint24 = (b: Uint8Array, at: number) => (b[at] << 16) | (b[at + 1] << 8) | b[at + 2];
@@ -52,7 +55,7 @@ function picture(data: Uint8Array, type = ''): Blob | undefined {
   return actual ? new Blob([new Uint8Array(data)], { type: actual }) : undefined;
 }
 
-export async function readTags(file: Blob): Promise<AudioTags> {
+export async function readTags(file: Readable): Promise<AudioTags> {
   const head = await bytes(file, 0, 12);
   if (ascii(head, 0, 3) === 'ID3') {
     const size = synchsafe(head, 6);
@@ -146,7 +149,7 @@ function resync(data: Uint8Array) {
   return out.subarray(0, length);
 }
 
-async function readFlac(file: Blob, start: number): Promise<AudioTags> {
+async function readFlac(file: Readable, start: number): Promise<AudioTags> {
   const found: AudioTags = {};
   let at = start + 4;
   for (let block = 0; block < 128; block++) {
@@ -184,7 +187,7 @@ async function readFlac(file: Blob, start: number): Promise<AudioTags> {
   return found;
 }
 
-async function readMp4(file: Blob): Promise<AudioTags> {
+async function readMp4(file: Readable): Promise<AudioTags> {
   // The index can sit after the audio, so walk the top level without reading it all.
   let at = 0;
   while (at + 8 <= file.size) {

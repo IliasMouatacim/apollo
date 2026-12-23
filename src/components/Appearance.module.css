@@ -16,8 +16,7 @@
 }
 .chooser::backdrop { background:#0b0b10da; backdrop-filter:blur(14px); }
 .intro { position:relative; }
-.eyebrow, .name { font:700 11px/1.4 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.1em; }
-.eyebrow { color:#b6b5ba; }
+.name { font:700 11px/1.4 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.1em; }
 .chooser h2 { font:800 clamp(30px,5vw,46px)/1.15 'DM Sans Variable',sans-serif; margin:9px 0 6px; letter-spacing:-.05em; }
 .chooser p { color:#c6c5cc; }
 .chooser [role=alert] { color:#ffb5af; margin:12px auto; }
@@ -62,7 +61,6 @@
   .actions { margin-bottom:auto; }
 }
 @media (max-height:620px) {
-  .eyebrow { display:none; }
   .chooser h2 { font-size:26px; margin:0 0 4px; }
   .intro p { font-size:13px; }
   .cards { margin-block:9px; }

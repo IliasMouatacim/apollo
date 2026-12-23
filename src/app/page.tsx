@@ -7,7 +7,7 @@ import {
   Plus, X, ChevronDown, ChevronRight, Image as ImageIcon, Search,
   Heart, List, Grid, ArrowDownUp, Library, Check,
   RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic, ListPlus,
-  ArrowUp, ArrowDown, User as UserIcon, LogOut, MonitorSpeaker,
+  ArrowUp, ArrowDown, User as UserIcon, LogOut, MonitorPlay, MonitorSpeaker,
 } from "lucide-react";
 import PlaybackTime from '@/components/PlaybackTime';
 import { DeviceConnectDrawer, DeviceIcon, RemoteDeviceBanner } from '@/components/DeviceConnect';
@@ -45,6 +45,7 @@ import {
 } from '@/lib/playback-recovery';
 import { deleteSong, removeUnusedSongMedia } from '@/lib/delete-song';
 import { useBackgroundSaves } from '@/components/BackgroundSaves';
+import { useMissingCovers } from '@/components/MissingCovers';
 import SongSearch from '@/components/SongSearch';
 import { apifyConnection } from '@/lib/apify-connection';
 import { matchesSong } from '@/lib/song-search';
@@ -158,6 +159,9 @@ export default function Home() {
   const [loadedLibrary, setLoadedLibrary] = useState<string>();
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'title' | 'artist' | 'plays'>('newest');
+  /** Where a search looks. Until one is chosen: the library, or YouTube when the library has no match. */
+  const [searchPlace, setSearchPlace] = useState<'library' | 'youtube' | null>(null);
+  const [youtubeFor, setYoutubeFor] = useState('');
   const [vibeFilter, setVibeFilter] = useState<'all' | keyof typeof filters>('all');
   
   // Next up State
@@ -233,7 +237,8 @@ export default function Home() {
     accountRef.current = nextUser?.id ?? null;
     setUser((prev: any) => {
       if (prev?.id === nextUser?.id && prev?.email === nextUser?.email &&
-          prev?.user_metadata?.apollo_design === nextUser?.user_metadata?.apollo_design) {
+          prev?.user_metadata?.apollo_design === nextUser?.user_metadata?.apollo_design &&
+          prev?.user_metadata?.apollo_covers_checked === nextUser?.user_metadata?.apollo_covers_checked) {
         return prev;
       }
       return nextUser;
@@ -1156,6 +1161,14 @@ export default function Home() {
       void fetchSongs(userId).then(() => connect.libraryChanged());
       setNotice('Saved to Apollo');
     }
+  });
+
+  const missingCovers = useMissingCovers({
+    owner: userId, songs, finished: !!user?.user_metadata?.apollo_covers_checked,
+    onFound: () => {
+      if (userId && accountRef.current === userId) void fetchSongs(userId).then(() => connect.libraryChanged());
+    },
+    onNotice: setNotice,
   });
 
   async function confirmDeleteSong() {
@@ -2175,7 +2188,16 @@ export default function Home() {
     setIsAuthModalOpen(true);
   }
 
+  const query = searchQuery.trim();
+  const noMatch = searching && !displayedSongs.length;
+  const onYouTube = searching && !!user && (searchPlace ? searchPlace === 'youtube' : noMatch || youtubeFor === query);
   const loading = !authReady || (!!user && loadedLibrary !== user.id && !libraryError);
+
+  // YouTube's results stay when a song saved from them turns the search into a match.
+  useEffect(() => {
+    if (!searching) { setSearchPlace(null); setYoutubeFor(''); }
+    else if (noMatch && !loading) setYoutubeFor(query);
+  }, [searching, noMatch, loading, query]);
   const visibleSongs = displayedSongs.slice(0, limit);
   // A new view fades in; typing in search stays in the same one.
   const viewKey = searching ? 'search' : activePlaylistId ?? activeTab;
@@ -2332,7 +2354,8 @@ export default function Home() {
         </header>
         <div ref={contentRef} className={ui.scroll} data-playing={!!displaySong}>
           <div className={ui.page}>
-          {(!searching || loading || libraryError || displayedSongs.length > 0) && saves.banner()}
+          {(!onYouTube || loading || libraryError) && saves.banner()}
+          {!searching && !loading && !libraryError && (home || (activeTab === 'my-library' && !activePlaylistId)) && missingCovers}
           <div key={viewKey} className={ui.view}>
           {home ? <MusicHome mix={mix} songs={songs} playlists={playlists} signedIn={!!user}
             currentId={displaySong?.id} playing={displayPlaying} playingMix={playingMix} loading={loading}
@@ -2376,8 +2399,13 @@ export default function Home() {
                   <button key={key} aria-pressed={vibeFilter === key}
                     onClick={() => setVibeFilter(vibeFilter === key ? 'all' : key)}>{key}</button>)}
               </div>}
-            {displayedSongs.length > 0 && <div className={styles.trackTools}>
-              <h2>{searching ? 'In your library' : 'Tracks'}</h2>
+            {searching && <h1 className={ui.spoken}>Search results</h1>}
+            {searching && user && !loading && !libraryError && <div className={ui.lists} role="group" aria-label="Search in">
+              <button aria-pressed={!onYouTube} onClick={() => setSearchPlace('library')}>Your library ({displayedSongs.length})</button>
+              <button aria-pressed={onYouTube} onClick={() => setSearchPlace('youtube')}><MonitorPlay size={16}/>YouTube</button>
+            </div>}
+            {displayedSongs.length > 0 && !onYouTube && <div className={styles.trackTools}>
+              <h2>Tracks</h2>
               {(activeTab !== 'mix' || searching) && <label className={styles.sortControl}>
                 <ArrowDownUp size={15}/>
                 <select aria-label="Sort tracks" value={sortBy}
@@ -2396,28 +2424,32 @@ export default function Home() {
             </div>}
             {loading ? <div className={styles.skeleton} role="status" aria-label="Loading tracks">
               {[0,1,2,3,4,5].map(row => <div key={row}><i className="shimmer"/><span><b className="shimmer"/><b className="shimmer"/></span></div>)}
-            </div> : searching && !libraryError && displayedSongs.length === 0 ? (
-              !user ? <button className="btn-neon" onClick={showAccount}>Sign in to search YouTube</button>
-              : <SongSearch key={user.id + ':' + searchQuery.trim()} query={searchQuery.trim()}
+            </div> : noMatch && !libraryError && !user ? (
+              <button className="btn-neon" onClick={showAccount}>Sign in to search YouTube</button>
+            ) : onYouTube && !libraryError ? (
+              <SongSearch key={user.id + ':' + query} query={query}
                   saves={saves} songs={songs} apifyConnected={apifyConnected} apifyChecking={!activeApifyAccount} apifyError={activeApifyAccount?.error}
                   onApifyChange={token => updateApifyConnection(user.id, token)} youtKey={youtKey} setYoutKey={setYoutKey} />
             ) : displayedSongs.length === 0 ? (
               <div className={styles.empty}>
                 {activeTab === 'favorites' ? <Heart size={34}/> : <Music size={34}/>}
-                <h2>{libraryError ? 'Library unavailable' : filtering ? 'No matching tracks' :
+                <h2>{libraryError ? 'Library unavailable' : noMatch ? 'Not in your library' : filtering ? 'No matching tracks' :
                   activeTab === 'favorites' ? 'No favorites yet' : activePlaylistId ? 'This playlist is empty' :
                   user ? 'Find your first track' : 'Your music, in one place'}</h2>
-                <p>{libraryError || (filtering ? 'Try another filter or search by title.' : activeTab === 'favorites' ?
-                  'Tap the heart beside a track to save it here.' : user ?
+                <p>{libraryError || (noMatch ? 'Try another title or artist, or look for it on YouTube.' : filtering ? 'Try another filter or search by title.' : activeTab === 'favorites' ?
+                  'Tap the heart beside a track to save it here.' : activePlaylist ? 'Pick songs from your library to put in it.' : user ?
                   'Search for a song by title or artist, or add an audio file.' :
                   'Sign in to save tracks and access your collection across devices.')}</p>
                 <button className="btn-cyber-outline" onClick={() => {
                   if (libraryError) fetchSongs();
-                  else if (filtering || activeTab === 'favorites' || activePlaylistId) switchLibrary('my-library');
+                  else if (noMatch) setSearchPlace('youtube');
+                  else if (activePlaylist && !filtering) openPlaylist(activePlaylist);
+                  else if (filtering || activeTab === 'favorites') switchLibrary('my-library');
                   else if (user) focusSearch();
                   else showAccount();
                 }}>
-                  {libraryError ? 'Retry' : filtering || activeTab === 'favorites' || activePlaylistId ? 'Browse library' :
+                  {libraryError ? 'Retry' : noMatch ? 'Search YouTube' : activePlaylist && !filtering ? <><Plus size={16}/>Add songs</> :
+                    filtering || activeTab === 'favorites' ? 'Browse library' :
                     user ? <><Search size={16}/>Search music</> : 'Sign in'}
                 </button>
               </div>
@@ -2427,7 +2459,7 @@ export default function Home() {
                 onNext={song => addToQueue(song, true)} onList={setSongToList} onEdit={setSongToEdit}
                 onDelete={song => { setDeleteError(''); setSongToDelete(song); }}/>
             )}
-            {visibleSongs.length < displayedSongs.length &&
+            {visibleSongs.length < displayedSongs.length && !onYouTube &&
               <button className={'btn-cyber-outline ' + styles.more} ref={moreRef} onClick={() => setLimit(n => n + 40)}>Show more tracks</button>}
           </section>}
           </div>

@@ -26,13 +26,15 @@ Tap **apollo** at the top left to go home from a search, playlist, Favorites or 
 
 ## Getting music into Apollo
 
-**Search by song name.** Tap Search on your phone or use the search field on desktop. Enter a song title, artist, album or a combination. Apollo searches your entire library first. If nothing matches and you're signed in, it looks on YouTube and displays up to five eligible recordings. You don't need a link.
+**Search by song name.** Tap Search on your phone or use the search field on desktop. Enter a song title, artist, album or a combination. Apollo searches your entire library first. Choose **YouTube** above the results to look there instead; Apollo does so by itself when nothing in your library matches and you're signed in. It displays up to five eligible recordings. You don't need a link.
 
 - **Download MP3** sends a file to your browser. On an iPhone, check the Downloads folder in Files. This alone doesn't add it to your Apollo account.
 - **Save to Apollo** starts a server-side save. Wait for **Saving in the background. You can close Apollo.** Then you can switch tabs, lock your phone or close the app. Check **Recently added** when you return. Apollo checks the original save on this device without repeating the conversion. Provider errors and timeouts can still prevent a save.
 - **Download MP3** needs the browser to stay open until the file reaches your device. You can cancel it. If you also save the same result while it stays open, Apollo reuses the Apify run. With Yout, a separate server conversion costs another credit.
 
 **Add a file.** Tap the plus at the top or **Add music** on desktop. Choose one or more audio files. On desktop you can also drag files into Apollo. Apollo reads supported tags and embedded covers, and lets you enter a title, artist, album, year and custom cover. When uploading a batch, leave shared fields blank to keep track-specific metadata.
+
+**Find missing covers.** Songs uploaded before 23 December 2026 lost covers larger than half a megabyte. Choose **Find covers** on Home or in Library and Apollo reads them from the song files, without downloading the music. It never replaces a cover you already have.
 
 **Use a link.** If you already have the URL, expand **Import a YouTube link** in Add music. Use a single video, not a playlist or live stream. Search and direct import target recordings up to 10 minutes long. Availability, file size and provider limits may prevent conversion.
 
