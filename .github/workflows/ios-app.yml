@@ -1,7 +1,7 @@
 name: iPhone app
 
 # Builds an unsigned Apollo.ipa and publishes it as the "ios-latest" release.
-# SideStore signs it with your own Apple ID when you install it.
+# Sideloadly (or SideStore) signs it with your own Apple ID when you install it.
 on:
   workflow_dispatch:
   push:
@@ -70,7 +70,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Apollo for iPhone, build ${{ github.run_number }}. Install with SideStore: open SideStore, tap +, pick Apollo.ipa. If it asks about app extensions, keep them: they are the lock screen shortcuts."
+          notes="Apollo for iPhone, build ${{ github.run_number }}. Install with Sideloadly: connect the iPhone, drop in Apollo.ipa, then Start. Keep app extensions if it offers to remove them: they are the lock screen shortcuts."
           if gh release view ios-latest >/dev/null 2>&1; then
             gh release upload ios-latest dist/Apollo.ipa --clobber
             gh release edit ios-latest --notes "$notes"

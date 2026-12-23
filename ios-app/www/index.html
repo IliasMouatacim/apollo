@@ -12,7 +12,14 @@
 <body>
   <div>
     <p>Apollo needs an internet connection to start.</p>
-    <button onclick="location.href='https://apollo-sepia.vercel.app'">Try again</button>
+    <button onclick="open_()">Try again</button>
   </div>
+  <script>
+    // Shown when Apollo can't be reached. Goes back by itself once it can.
+    function open_() { location.href = 'https://apollo-sepia.vercel.app'; }
+    addEventListener('online', open_);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) open_(); });
+    setInterval(function () { if (navigator.onLine) open_(); }, 5000);
+  </script>
 </body>
 </html>

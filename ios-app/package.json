@@ -1,7 +1,7 @@
 {
   "name": "apollo-ios",
   "private": true,
-  "description": "Native iPhone shell for Apollo, installed with SideStore",
+  "description": "Native iPhone shell for Apollo, installed with Sideloadly or SideStore",
   "scripts": {
     "sync": "cap sync ios"
   },
