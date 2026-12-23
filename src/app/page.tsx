@@ -2242,6 +2242,7 @@ export default function Home() {
     onSeek: handleRemoteSeek,
   } : undefined;
   const nowTitle = displaySong ? shortTitle(displaySong.title, displaySong.artist) : '';
+  const nowTitleSize = { '--word': Math.max(1, ...nowTitle.split(/\s+/).map(word => word.length)) } as React.CSSProperties;
   const upcomingNote = displayRepeat === 'track' ? 'This song is on repeat.'
     : !displayQueue.length && displayShuffle ? 'Shuffle is on. The next song is a surprise.' : '';
   // The queue plays first. Without one, the current list carries on; another device's list isn't known here.
@@ -2518,7 +2519,7 @@ export default function Home() {
             <div className={styles.nowSide}>
               <div className={styles.nowMeta}>
                 <div>
-                  <h2 title={displaySong.title} data-size={nowTitle.length > 44 ? 'small' : nowTitle.length > 20 ? 'medium' : 'large'}>{nowTitle}</h2>
+                  <h2 title={displaySong.title} style={nowTitleSize} data-size={nowTitle.length > 44 ? 'small' : nowTitle.length > 20 ? 'medium' : 'large'}>{nowTitle}</h2>
                   <p>{displaySong.artist}{displaySong.album ? `, ${displaySong.album}` : ''}</p>
                 </div>
                 <button className={styles.icon} aria-label="Add to playlist" title="Add to playlist"

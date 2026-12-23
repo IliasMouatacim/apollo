@@ -84,9 +84,13 @@
 }
 .nowArt[data-playing=true] .sleeve { transform: none; }
 @keyframes artIn { from { opacity: 0; } }
-.nowMeta { display: flex; align-items: center; gap: 12px; width: 100%; }
+/* --fit is the largest size at which the title's longest word stays on one line.
+   --letter is how wide this design's letters are, --beside the room its buttons take. */
+.nowMeta { --letter: .66; --beside: 116px; container-type: inline-size; display: flex; align-items: center; gap: 12px; width: 100%; }
+:global([data-design="signal-cut"]) .nowMeta, :global(html:not([data-design])) .nowMeta { --letter: .87; }
+.nowMeta h2 { --fit: max(15px, calc((100cqi - var(--beside)) / (var(--word) * var(--letter)))); }
 .nowMeta > div { flex: 1; min-width: 0; }
-.nowMeta h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: clamp(22px, 6.4vw, 30px); line-height: 1.15; padding-bottom: .1em; text-wrap: balance; overflow-wrap: anywhere; }
+.nowMeta h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: min(var(--fit), clamp(22px, 6.4vw, 30px)); line-height: 1.15; padding-bottom: .1em; text-wrap: balance; overflow-wrap: anywhere; }
 .nowMeta p { margin-top: 5px; font-size: 16px; color: var(--text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .nowControls, .nowTools { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .nowControls { gap: 0; }
@@ -97,7 +101,7 @@
 @media (max-height: 670px) and (max-width: 768px) {
   .nowArt { width: min(100%, 33dvh); }
   .nowBody { gap: 8px; padding-top: 10px; }
-  .nowMeta h2 { font-size: 20px; }
+  .nowMeta h2 { font-size: min(var(--fit), 20px); }
 }
 
 /* Wide screens: the sleeve with its record on the left, everything to read and press on the right. */
@@ -134,12 +138,14 @@
     mask: radial-gradient(#000 1.9%, transparent 2% 26.4%, #000 26.8%);
   }
   .nowSide { display: flex; flex-direction: column; gap: clamp(12px, 2dvh, 22px); min-width: 0; max-width: 780px; }
-  .nowMeta { align-items: flex-end; gap: 20px; }
-  .nowMeta h2 { -webkit-line-clamp: 3; line-height: 1.12; letter-spacing: -.035em; padding: 0 .08em 0 0; }
-  .nowMeta h2[data-size=large] { font-size: clamp(38px, min(5.4vw, 11dvh), 104px); }
-  .nowMeta h2[data-size=medium] { font-size: clamp(32px, min(4vw, 8.4dvh), 76px); }
-  .nowMeta h2[data-size=small] { -webkit-line-clamp: 4; font-size: clamp(26px, min(2.7vw, 6dvh), 50px); }
-  .nowMeta p { margin-top: 8px; font-size: clamp(17px, 1.3vw, 22px); }
+  /* The title gets the full width. Its buttons sit beside the artist. */
+  .nowMeta { --beside: 0px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 12px; }
+  .nowMeta > div { display: contents; }
+  .nowMeta h2 { -webkit-line-clamp: 3; grid-column: 1 / -1; line-height: 1.12; letter-spacing: -.035em; padding: 0 .08em .06em 0; }
+  .nowMeta h2[data-size=large] { font-size: min(var(--fit), clamp(38px, min(5.4vw, 11dvh), 104px)); }
+  .nowMeta h2[data-size=medium] { font-size: min(var(--fit), clamp(32px, min(4vw, 8.4dvh), 76px)); }
+  .nowMeta h2[data-size=small] { -webkit-line-clamp: 4; font-size: min(var(--fit), clamp(26px, min(2.7vw, 6dvh), 50px)); }
+  .nowMeta p { margin-top: 0; font-size: clamp(17px, 1.3vw, 22px); }
   .nowMeta .icon { width: 52px; height: 52px; background: var(--soft); }
   .nowControls { justify-content: flex-start; gap: 10px; }
   .nowControls .icon { width: 50px; height: 50px; }
