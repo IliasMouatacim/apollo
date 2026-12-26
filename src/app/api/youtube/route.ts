@@ -4,8 +4,10 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { supabase, supabaseAnonKey, supabaseUrl } from '@/lib/supabase';
+import { converterAccount, relayToken } from '@/lib/server/auth';
+import { pool } from '@/lib/server/database';
+import { accountDb } from '@/lib/server/query';
+import { removeFiles, storageConfig, storeFile } from '@/lib/server/storage';
 import { parseRecording, startSave } from '@/lib/background-save';
 import { youtubeVideoUrl } from '@/lib/youtube';
 import { apifyCredentialField, readApifyToken } from '@/lib/apify-credential';
@@ -47,10 +49,10 @@ const error = (message: string, status: number) => Response.json({ error: messag
 export async function POST(request: Request) {
   const service = process.env.YOUTUBE_IMPORT_SERVICE_URL;
   if (!service && process.env.YOUTUBE_IMPORT_ENABLED !== 'true') return error('YouTube import is not enabled on this server yet.', 503);
-  const token = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
-  if (!token) return error('Sign in to import audio.', 401);
-  const { data, error: authError } = await supabase.auth.getUser(token);
-  if (authError || !data.user) return error('Your session expired. Sign in again.', 401);
+  let owner;
+  try { owner = await converterAccount(request); }
+  catch { return error('Apollo couldn’t check your account. Try again.', 503); }
+  if (!owner) return error('Your session expired. Sign in again.', 401);
   let input: string | { query: string };
   try {
     const body = await request.text();
@@ -58,29 +60,26 @@ export async function POST(request: Request) {
     const payload = JSON.parse(body);
     if (payload?.save) {
       const track = parseRecording(payload.save);
-      const owner = data.user;
       if (!track || payload.owner !== owner.id) return error('Invalid recording or account. Refresh and retry.', 400);
       const url = youtubeVideoUrl('https://www.youtube.com/watch?v=' + track.id);
       const key = payload.useApify === true
-        ? readApifyToken(owner.user_metadata?.[apifyCredentialField], owner.id) : null;
+        ? readApifyToken(owner.settings[apifyCredentialField], owner.id) : null;
       if (payload.useApify === true && !key) return error('Reconnect Apify to save this track.', 409);
       const existingRun = typeof payload.apifyRunId === 'string' ? payload.apifyRunId : undefined;
       const yout = typeof payload.youtKey === 'string' ? payload.youtKey : '';
-      // Keep every operation under the verified user's RLS policies. Neither
-      // the browser's cancellation signal nor its connection owns the worker.
-      const db = createClient(supabaseUrl, supabaseAnonKey, {
-        accessToken: async () => token,
-        global: { fetch: (target, options) => fetch(target, {
-          ...options, cache: 'no-store', redirect: 'error',
-          signal: AbortSignal.any([AbortSignal.timeout(45000), ...(options?.signal ? [options.signal] : [])]),
-        }) },
-      });
+      // Checked before anything is converted, which can cost the user money.
+      const storage = storageConfig();
+      if (!storage) return error('Apollo’s music storage isn’t connected yet, so this song can’t be saved.', 503);
+      const account = owner;
       const origin = request.url;
       try {
-        const status = await startSave(db, owner, track, (signal, report) => {
+        const status = await startSave(accountDb(pool(), account.id), {
+          store: (path, file) => storeFile(storage, path, file),
+          remove: path => removeFiles(storage, [path]),
+        }, account, track, async (signal, report) => {
           if (key) return finishApify(url, key, track.title, signal, existingRun, 2500, report, track.seconds);
           if (yout) return youtMp3(url, yout, track.title, track.artist, signal);
-          return service ? forwardImport(service, new Request(origin, { signal }), token, url)
+          return service ? forwardImport(service, new Request(origin, { signal }), await relayToken(account.id), url)
             : nativeMp3(url, signal);
         }, work => after(work));
         return Response.json({ status }, { status: status === 'saved' ? 200 : 202,
@@ -97,7 +96,7 @@ export async function POST(request: Request) {
       input = youtubeVideoUrl(payload?.url);
       if (payload.useApify === true || typeof payload.apifyToken === 'string') {
         const apifyToken = payload.useApify === true
-          ? readApifyToken(data.user.user_metadata?.[apifyCredentialField], data.user.id)
+          ? readApifyToken(owner.settings[apifyCredentialField], owner.id)
           : payload.apifyToken;
         if (!apifyToken) return error('Connect Apify again to download.', 409);
         const runId = typeof payload.apifyRunId === 'string' ? payload.apifyRunId : undefined;
@@ -112,7 +111,7 @@ export async function POST(request: Request) {
     }
   } catch (e) { return error(e instanceof Error ? e.message : 'Invalid link.', 400); }
   if (service) {
-    try { return await forwardImport(service, request, token, input); }
+    try { return await forwardImport(service, request, await relayToken(owner.id), input); }
     catch { return error('The conversion server is unavailable. Please try again shortly.', 502); }
   }
   if (typeof input !== 'string') return search(input.query, request.signal);

@@ -24,7 +24,7 @@ test('reuses links until they are close to expiring, across visits', async () =>
   await second.sign(['a'], sign);
   assert.deepEqual(asked[2], ['a']);
   second.save(['a']);
-  assert.deepEqual(Object.keys(JSON.parse(shelf.data.get('apollo_links_u'))), ['a']);
+  assert.deepEqual(Object.keys(JSON.parse(shelf.data.get('apollo_media_u'))), ['a']);
 });
 
 test('a link that could not be made is reported as missing', async () => {

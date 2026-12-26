@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { audioMimeType, chooseAutoNext, chooseShuffled, recoveryStep, storagePathFromSignedUrl } from '../src/lib/playback-recovery.ts';
 
 test('reads the storage path back out of a signed URL', () => {
-  const url = 'https://abc.supabase.co/storage/v1/object/sign/media/user-1/songs/My%20Song.mp3?token=xyz';
+  const url = 'https://abc.r2.cloudflarestorage.com/apollo-music/user-1/songs/My%20Song.mp3?X-Amz-Signature=xyz';
   assert.equal(storagePathFromSignedUrl(url), 'user-1/songs/My Song.mp3');
   assert.equal(storagePathFromSignedUrl('https://example.com/song.mp3'), null);
   assert.equal(storagePathFromSignedUrl('blob:https://apollo/123'), null);
   assert.equal(storagePathFromSignedUrl('not a url'), null);
-  assert.equal(storagePathFromSignedUrl('https://abc.supabase.co/storage/v1/object/sign/media/a/..%2F..%2Fb'), null);
+  assert.equal(storagePathFromSignedUrl('https://abc.r2.cloudflarestorage.com/apollo-music/a/..%2F..%2Fb?X-Amz-Signature=xyz'), null);
 });
 
 const list = ['a', 'b', 'c'].map(id => ({ id }));
@@ -38,7 +38,7 @@ test('a failing track gets one retry, then is skipped', () => {
 });
 
 test('downloaded tracks are labelled as audio', () => {
-  assert.equal(audioMimeType('https://x.supabase.co/storage/v1/object/sign/media/u/a.m4a?token=1', 'application/octet-stream'), 'audio/mp4');
+  assert.equal(audioMimeType('https://x.r2.cloudflarestorage.com/apollo-music/u/a.m4a?X-Amz-Signature=1', 'application/octet-stream'), 'audio/mp4');
   assert.equal(audioMimeType('https://x/a.MP3?token=1', ''), 'audio/mpeg');
   assert.equal(audioMimeType('https://x/a.flac', 'audio/x-flac'), 'audio/x-flac');
   assert.equal(audioMimeType('https://x/noext?token=1', 'binary/octet-stream'), 'audio/mpeg');

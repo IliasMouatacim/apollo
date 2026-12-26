@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { RealtimeChannel } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { RelayChannel } from './relay-channel';
 import {
   PlaybackPublisher,
   isNewerClaimElsewhere,
@@ -33,8 +32,8 @@ export type ConnectCallbacks = {
 };
 
 /**
- * Apollo Connect transport: one private Realtime channel per account with
- * Presence for online tabs, Broadcast for state and commands, and the
+ * Apollo Connect transport: a RelayChannel between the account's open
+ * tabs for presence, state and commands, and the
  * playback_sessions row for devices that open Apollo later. Payloads carry
  * only song IDs and transport state, never signed media URLs.
  */
@@ -46,7 +45,7 @@ export function useConnectChannel(
   const [onlineDevices, setOnlineDevices] = useState<ConnectedDevice[]>([]);
   /** Whether the live channel is connected. Null while connecting. */
   const [live, setLive] = useState<boolean | null>(null);
-  const channelRef = useRef<RealtimeChannel | null>(null);
+  const channelRef = useRef<RelayChannel | null>(null);
   const callbacksRef = useRef(callbacks);
   const selfRef = useRef(selfDevice);
   const userIdRef = useRef(userId);
@@ -63,7 +62,7 @@ export function useConnectChannel(
   if (!publisherRef.current) {
     publisherRef.current = new PlaybackPublisher({
       broadcast: state => {
-        void channelRef.current?.send({ type: 'broadcast', event: 'state_sync', payload: state });
+        channelRef.current?.send('state_sync', state);
       },
       persist: (state, isClaim) => {
         const uid = userIdRef.current;
@@ -90,7 +89,7 @@ export function useConnectChannel(
 
   const selfId = selfDevice?.id;
   useEffect(() => {
-    if (!userId || !selfId) {
+    if (!userId || !selfId || !selfDevice) {
       setOnlineDevices([]);
       setLive(null);
       return;
@@ -107,97 +106,51 @@ export function useConnectChannel(
       session.updatedAt > claimedAtRef.current &&
       (session.isPlaying || !isSameBrowser(session.activeDeviceId, selfId));
 
-    const channel = supabase.channel(`apollo_connect_${userId}`, {
-      config: {
-        // Private: Realtime checks the realtime.messages policies, so only this
-        // signed-in account can join, read presence or send commands.
-        private: true,
-        broadcast: { self: false },
-        presence: { key: selfId },
-      },
-    });
-
-    const syncPresenceList = () => {
-      if (!active) return;
-      const seen = new Map<string, ConnectedDevice>();
-      for (const [key, entries] of Object.entries(channel.presenceState<ConnectedDevice>())) {
-        const entry = Array.isArray(entries) ? entries[0] : null;
-        if (!entry) continue;
-        const id = entry.id || key;
-        seen.set(id, {
-          id,
-          name: entry.name || 'Web Player',
-          kind: normalizeDeviceKind(entry.kind),
-          onlineAt: Number(entry.onlineAt) || Date.now(),
-        });
+    const receive = (event: string, payload: any) => {
+      if (event === 'request_state') {
+        const state = callbacksRef.current.localState();
+        if (state) channel.send('state_sync', state);
+      } else if (event === 'state_sync') {
+        const incoming = payload as RemotePlaybackState;
+        if (!incoming.activeDeviceId || incoming.activeDeviceId === selfId) return;
+        if (outranksClaim(incoming, claimedAtRef.current, 'sync', callbacksRef.current.isRemoteActive())) takeOver(incoming);
+      } else if (event === 'claim_playback') {
+        if (!payload.state || payload.activeDeviceId === selfId) return;
+        const incoming = payload.state as RemotePlaybackState;
+        if (outranksClaim(incoming, claimedAtRef.current, 'claim', callbacksRef.current.isRemoteActive())) takeOver(incoming);
+      } else if (event === 'playlists_changed') {
+        callbacksRef.current.onPlaylists();
+      } else if (event === 'library_changed') {
+        callbacksRef.current.onLibrary(false);
+      } else if (event === 'command') {
+        if (payload.targetDeviceId === selfId && payload.command) callbacksRef.current.onCommand(payload.command as ConnectCommand);
       }
-      setOnlineDevices([...seen.values()].sort((a, b) => a.onlineAt - b.onlineAt));
     };
 
-    channel.on('presence', { event: 'sync' }, syncPresenceList);
-    channel.on('presence', { event: 'join' }, syncPresenceList);
-    channel.on('presence', { event: 'leave' }, syncPresenceList);
-
-    channel.on('broadcast', { event: 'request_state' }, () => {
-      if (!active) return;
-      const state = callbacksRef.current.localState();
-      if (state) void channel.send({ type: 'broadcast', event: 'state_sync', payload: state });
-    });
-
-    channel.on('broadcast', { event: 'state_sync' }, ({ payload }) => {
-      if (!active || !payload) return;
-      const incoming = payload as RemotePlaybackState;
-      if (!incoming.activeDeviceId || incoming.activeDeviceId === selfId) return;
-      if (!outranksClaim(incoming, claimedAtRef.current, 'sync', callbacksRef.current.isRemoteActive())) return;
-      takeOver(incoming);
-    });
-
-    channel.on('broadcast', { event: 'claim_playback' }, ({ payload }) => {
-      if (!active || !payload?.state || payload.activeDeviceId === selfId) return;
-      const incoming = payload.state as RemotePlaybackState;
-      if (outranksClaim(incoming, claimedAtRef.current, 'claim', callbacksRef.current.isRemoteActive())) takeOver(incoming);
-    });
-
-    channel.on('broadcast', { event: 'playlists_changed' }, () => {
-      if (active) callbacksRef.current.onPlaylists();
-    });
-
-    channel.on('broadcast', { event: 'library_changed' }, () => {
-      if (active) callbacksRef.current.onLibrary(false);
-    });
-
-    channel.on('broadcast', { event: 'command' }, ({ payload }) => {
-      if (!active || !payload || payload.targetDeviceId !== selfId) return;
-      if (payload.command) callbacksRef.current.onCommand(payload.command as ConnectCommand);
-    });
-
-    channel.subscribe((status, err) => {
-      if (!active) return;
-      if (status === 'SUBSCRIBED') {
-        setLive(true);
-        if (selfRef.current) void channel.track(selfRef.current);
-        void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfId } });
+    const channel = new RelayChannel(selfRef.current ?? selfDevice, {
+      busy: () => callbacksRef.current.isPlayingLocally(),
+      message: ({ event, payload }) => { if (active && payload) receive(event, payload); },
+      devices: list => {
+        if (!active) return;
+        const seen = list.map(device => ({
+          id: device.id,
+          name: device.name || 'Web Player',
+          kind: normalizeDeviceKind(device.kind),
+          onlineAt: Number(device.onlineAt) || 0,
+        })).sort((a, b) => a.onlineAt - b.onlineAt);
+        setOnlineDevices(shown => (JSON.stringify(shown) === JSON.stringify(seen) ? shown : seen));
+      },
+      live: connected => {
+        if (!active) return;
+        setLive(connected);
+        if (!connected) return;
+        channel.send('request_state', { fromDeviceId: selfId });
         // Anything sent while this tab was offline was missed.
         callbacksRef.current.onPlaylists();
         callbacksRef.current.onLibrary(true);
-      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        // Usually the realtime.messages policies are missing (see the
-        // private_connect_channel migration). Switching still works through
-        // the database below, more slowly; remote control does not.
-        setLive(false);
-        console.warn('Apollo Connect live sync unavailable:', err?.message || status);
-      }
+      },
     });
     channelRef.current = channel;
-
-    // Without live sync, read the saved session every few seconds so a
-    // takeover from another device still pauses this one.
-    const poll = setInterval(() => {
-      if (!active || channel.state === 'joined') return;
-      void loadPlaybackSession(userId).then(session => {
-        if (active && session && worthShowing(session)) takeOver(session, true);
-      });
-    }, 5000);
 
     void loadPlaybackSession(userId).then(session => {
       if (!active || !session || !worthShowing(session)) return;
@@ -207,9 +160,7 @@ export function useConnectChannel(
     const onVisibility = () => {
       if (document.visibilityState !== 'visible' || !active) return;
       // The playing device answers with its exact position; the database copy covers a dropped connection.
-      if (channel.state === 'joined') {
-        void channel.send({ type: 'broadcast', event: 'request_state', payload: { fromDeviceId: selfId } });
-      }
+      channel.send('request_state', { fromDeviceId: selfId });
       void loadPlaybackSession(userId).then(session => {
         if (active && session && worthShowing(session)) takeOver(session, true);
       });
@@ -218,10 +169,9 @@ export function useConnectChannel(
 
     return () => {
       active = false;
-      clearInterval(poll);
       publisher.cancel();
       document.removeEventListener('visibilitychange', onVisibility);
-      supabase.removeChannel(channel);
+      channel.close();
       if (channelRef.current === channel) channelRef.current = null;
     };
   }, [userId, selfId, publisher]);
@@ -234,28 +184,24 @@ export function useConnectChannel(
     publish: (state: RemotePlaybackState, persist: boolean) => publisher.publish(state, persist),
     /** This tab takes over playback: other devices pause, and the database is updated at once. */
     claim: (state: RemotePlaybackState) => {
-      void channelRef.current?.send({
-        type: 'broadcast',
-        event: 'claim_playback',
-        payload: { activeDeviceId: state.activeDeviceId, state },
-      });
+      channelRef.current?.send('claim_playback', { activeDeviceId: state.activeDeviceId, state });
       publisher.persistNow(state);
     },
     sendCommand: (targetDeviceId: string, command: ConnectCommand) => {
       if (!channelRef.current || !targetDeviceId) return;
-      void channelRef.current.send({ type: 'broadcast', event: 'command', payload: { targetDeviceId, command } });
+      channelRef.current.send('command', { targetDeviceId, command });
     },
     /** Tells the account's other open devices to reload their playlists. */
     playlistsChanged: () => {
-      void channelRef.current?.send({ type: 'broadcast', event: 'playlists_changed', payload: {} });
+      channelRef.current?.send('playlists_changed', {});
     },
     /** Tells the account's other open devices to reload their songs. */
     libraryChanged: () => {
-      void channelRef.current?.send({ type: 'broadcast', event: 'library_changed', payload: {} });
+      channelRef.current?.send('library_changed', {});
     },
     /** Updates this tab's presence, e.g. after a rename. */
     track: (device: ConnectedDevice) => {
-      void channelRef.current?.track(device);
+      channelRef.current?.track(device);
     },
   };
 }

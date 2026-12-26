@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { apollo } from '@/lib/apollo';
 import { youtubeVideoUrl } from '@/lib/youtube';
 
 export type ConversionCredentials = { useApify: true; title: string } | { youtKey: string; title: string; artist: string };
@@ -10,9 +10,9 @@ export async function convert(
   canonical: string, signal: AbortSignal, provider?: ConversionCredentials,
   onProgress?: (message: string) => void, onRun?: (id: string) => void,
 ) {
-  const { data } = await supabase.auth.getSession();
+  const { data } = await apollo.auth.getSession();
   if (!data.session) throw new Error('Sign in to import audio.');
-  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token };
+  const headers = { 'Content-Type': 'application/json' };
   const apify = provider && 'useApify' in provider;
   const request = (extra: object, timeout: number, cancellation = false) => fetch('/api/youtube', {
     method: 'POST', redirect: 'error', headers,

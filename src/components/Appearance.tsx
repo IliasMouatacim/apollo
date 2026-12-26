@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, X } from 'lucide-react';
 import { defaultDesign, designCache, designs, savedDesign, type Design } from '@/lib/appearance';
-import { supabase } from '@/lib/supabase';
+import { apollo } from '@/lib/apollo';
 import ui from './Appearance.module.css';
 
 // Start with the signed-in session. Recheck on return from another device,
@@ -24,7 +24,7 @@ export function useAppearance(id: string | null, metadata: unknown, ready: boole
     async function refresh() {
       if (!id || document.hidden) return;
       const request = ++version.current;
-      const result = await supabase.auth.getUser().catch(() => null);
+      const result = await apollo.auth.getUser().catch(() => null);
       if (request !== version.current) return;
       const user = result?.data.user;
       setRemote(previous => {
@@ -102,10 +102,10 @@ function Chooser({ id, saved, onboarding, close, onSave }: {
     setSaving(true);
     setError(false);
     try {
-      const session = await supabase.auth.getSession();
+      const session = await apollo.auth.getSession();
       if (session.data.session?.user.id !== id) throw new Error('Session changed');
-      const { data, error } = await supabase.auth.updateUser({ data: { apollo_design: choice } });
-      if (error || data.user?.id !== id || data.user.user_metadata?.apollo_design !== choice) {
+      const { user, error } = await apollo.auth.saveSettings({ apollo_design: choice });
+      if (error || user?.id !== id || user.user_metadata.apollo_design !== choice) {
         throw new Error('Theme was not saved');
       }
       if (dialog.current) onSave(choice);

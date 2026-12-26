@@ -63,4 +63,18 @@ In Safari on iPhone, tap **Share → Add to Home Screen**. In Chrome on Android,
 
 ## How it's built
 
-Apollo uses Next.js, React and TypeScript. GitHub hosts the source. Vercel serves the web app, Supabase manages authentication, music storage and library data, and Render hosts the audio service with yt-dlp and FFmpeg. See [YouTube import setup](YOUTUBE-IMPORT.md) for deployment details.
+Apollo uses Next.js, React and TypeScript. GitHub hosts the source. Vercel serves the web app and handles sign-in, a Neon Postgres database keeps accounts and library data ([schema](database/schema.sql)), a private Cloudflare R2 bucket holds the music, and Render hosts the audio service with yt-dlp and FFmpeg. See [YouTube import setup](YOUTUBE-IMPORT.md) for deployment details.
+
+The website needs these settings on Vercel. Enter the secret ones there yourself; they never belong in this repository.
+
+| Setting | What it is |
+| --- | --- |
+| `DATABASE_URL` | The Neon connection string for the `apollo_app` role |
+| `R2_ACCOUNT_ID`, `R2_BUCKET` | The Cloudflare account and the private bucket |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | An R2 API token that can read and write only that bucket |
+
+The bucket's CORS rules must allow `GET` and `PUT` from the site's address, with the `Content-Type` and `Range` headers. Without the R2 settings the library still opens, but songs can't play. `/api/health?all` shows whether both are connected.
+
+Accounts can't be created on the site, and a forgotten password can't be reset by email.
+
+The files under `supabase/` describe the database Apollo used before. They are no longer run.

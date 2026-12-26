@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Download, Plus } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { apollo } from '@/lib/apollo';
 import type { Recording } from '@/lib/song-search';
 import { convert } from './YouTubeImport';
 import styles from './SongSearch.module.css';
@@ -34,11 +34,11 @@ export default function SongSearch({ query, songs, apifyConnected, apifyChecking
     const { signal } = controller;
     const timer = setTimeout(async () => {
       try {
-        const { data } = await supabase.auth.getSession();
+        const { data } = await apollo.auth.getSession();
         if (!data.session) throw new Error('Sign in again to search YouTube.');
         const response = await fetch('/api/youtube', {
           method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + data.session.access_token },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ query }),
         });
         const body = await response.json().catch(() => null);

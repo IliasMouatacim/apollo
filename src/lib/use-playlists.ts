@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Playlist } from '@/components/track-art';
-import { supabase } from './supabase';
+import { apollo } from './apollo';
 import { fromRow, parsePlaylists, toRow } from './playlists';
 
 /** Where playlists lived before they were saved to the account. */
@@ -41,9 +41,9 @@ async function importLegacy(userId: string) {
     // Keep any new IDs, so a retry after a dropped connection adds no duplicates.
     write(key, list);
     const now = Date.now();
-    const { error } = await supabase.from('playlists').upsert(
+    const { error } = await apollo.from('playlists').upsert(
       list.map((playlist, i) => ({ ...toRow(playlist), user_id: userId, created_at: new Date(now + i).toISOString() })),
-      { onConflict: 'id', ignoreDuplicates: true },
+      { ignoreDuplicates: true },
     );
     if (error) throw error;
   }
@@ -74,7 +74,7 @@ export function usePlaylists(userId: string | null) {
     const turn = ++version.current;
     try {
       await importLegacy(userId);
-      const { data, error } = await supabase.from('playlists')
+      const { data, error } = await apollo.from('playlists')
         .select('id, name, color, song_ids').eq('user_id', userId).order('created_at').order('id');
       if (error) throw error;
       if (turn === version.current && accountRef.current === userId) show(data.map(fromRow));
@@ -116,11 +116,11 @@ export function usePlaylists(userId: string | null) {
       if (!userId) return;
       await importLegacy(userId);
       if (isNew) {
-        const { error } = await supabase.from('playlists').upsert({ ...toRow(playlist), user_id: userId });
+        const { error } = await apollo.from('playlists').upsert({ ...toRow(playlist), user_id: userId });
         if (error) throw error;
       } else {
         const { id, ...changes } = toRow(playlist);
-        const { data, error } = await supabase.from('playlists')
+        const { data, error } = await apollo.from('playlists')
           .update(changes).eq('id', id).eq('user_id', userId).select('id').maybeSingle();
         if (error) throw error;
         if (!data) {
@@ -134,7 +134,7 @@ export function usePlaylists(userId: string | null) {
     async remove(id: string) {
       if (!userId) return;
       await importLegacy(userId);
-      const { error } = await supabase.from('playlists').delete().eq('id', id).eq('user_id', userId);
+      const { error } = await apollo.from('playlists').delete().eq('id', id).eq('user_id', userId);
       if (error) throw error;
       applied(listRef.current.filter(item => item.id !== id));
     },

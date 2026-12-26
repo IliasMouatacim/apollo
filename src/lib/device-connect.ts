@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { apollo } from './apollo';
 import {
   DEVICE_NAME_KEY,
   bestClockOffset,
@@ -103,7 +103,7 @@ export function saveDeviceName(rawName: string): string {
 export async function loadPlaybackSession(userId: string): Promise<RemotePlaybackState | null> {
   if (!userId) return null;
   try {
-    const { data, error } = await supabase
+    const { data, error } = await apollo
       .from('playback_sessions')
       .select('active_device_id, active_device_name, active_device_kind, song_id, position_sec, duration_sec, is_playing, volume, is_shuffle, repeat_mode, queue_ids, updated_at')
       .eq('user_id', userId)
@@ -139,7 +139,7 @@ export async function loadPlaybackSession(userId: string): Promise<RemotePlaybac
 export async function savePlaybackSession(userId: string, state: RemotePlaybackState): Promise<void> {
   if (!userId || !state.activeDeviceId) return;
   try {
-    await supabase
+    await apollo
       .from('playback_sessions')
       .upsert({
         user_id: userId,
@@ -155,7 +155,7 @@ export async function savePlaybackSession(userId: string, state: RemotePlaybackS
         repeat_mode: normalizeRepeatMode(state.repeatMode),
         queue_ids: state.queueIds,
         updated_at: new Date(state.updatedAt || sharedNow()).toISOString(),
-      }, { onConflict: 'user_id' });
+      });
   } catch {
     // Ignore transient network errors when persisting playback state.
   }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { CloudUpload, CircleAlert, X } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { apollo } from '@/lib/apollo';
 import { inLibrary, saveLifetime, saveProgress } from '@/lib/background-save';
 import type { Recording } from '@/lib/song-search';
 import styles from './SongSearch.module.css';
@@ -62,7 +62,7 @@ export function useBackgroundSaves(owner: string | null, onSaved: () => void) {
       const id = event.key.slice(prefix(owner).length);
       if (!event.newValue && /^[\w-]{11}$/.test(id)) {
         const previous = owner;
-        void inLibrary(supabase, previous, id).then(saved => {
+        void inLibrary(apollo, previous, id).then(saved => {
           if (saved && account.current === previous) complete.current();
         }).catch(() => {});
       }
@@ -111,11 +111,11 @@ export function useBackgroundSaves(owner: string | null, onSaved: () => void) {
       working = true;
       await Promise.all(active.map(async job => {
         try {
-          const state = await saveProgress(supabase, job.owner, job.id);
+          const state = await saveProgress(apollo, job.id);
           if (stopped) return;
           const elapsed = Date.now() - job.sent;
           if (!state || state.error || elapsed > saveLifetime) {
-            const saved = await inLibrary(supabase, job.owner, job.id);
+            const saved = await inLibrary(apollo, job.owner, job.id);
             if (stopped) return;
             if (saved) {
               update(job);
@@ -156,17 +156,14 @@ export function useBackgroundSaves(owner: string | null, onSaved: () => void) {
     };
     update(job, 'sending', undefined, 5, 'Starting save…');
     try {
-      let { data: { session } } = await supabase.auth.getSession();
-      if (session?.user.id === owner && session.expires_at && session.expires_at * 1000 < Date.now() + saveLifetime) {
-        session = (await supabase.auth.refreshSession()).data.session;
-      }
+      const { data: { session } } = await apollo.auth.getSession();
       if (!session || session.user.id !== owner) {
         update(job, 'failed', 'Sign in again to save this recording.');
         return;
       }
       const response = await fetch('/api/youtube', {
         method: 'POST', keepalive: true, redirect: 'error', signal: AbortSignal.timeout(30000),
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ save: track, owner, ...provider }),
       });
       const result = await response.json();

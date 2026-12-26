@@ -8,7 +8,7 @@ const failure = (error: string, status = 502, retryable = false) =>
   });
 
 // Only called with a canonical URL after Apollo authentication. Never send
-// the Supabase bearer token to Yout or forward provider cookies/redirects.
+// the account token to Yout or forward provider cookies/redirects.
 export async function youtMp3(url: string, key: string, title: string, artist: string, signal: AbortSignal) {
   if (!/^[\x21-\x7e]{1,512}$/.test(key)) return failure('Check your Yout API key.', 400);
   const unavailable = () => failure('Yout did not return an MP3. Check your API key and credits before retrying.');

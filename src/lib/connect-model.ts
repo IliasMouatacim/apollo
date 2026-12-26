@@ -1,4 +1,4 @@
-// Apollo Connect logic with no Supabase or React dependency, so it can be unit tested.
+// Apollo Connect logic with no network or React dependency, so it can be unit tested.
 
 export type DeviceKind = 'phone' | 'tablet' | 'desktop';
 

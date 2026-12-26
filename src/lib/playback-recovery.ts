@@ -6,16 +6,14 @@
 type TrackRef = { id: string };
 
 /**
- * The storage path inside a Supabase signed URL, so an expired link can be
- * signed again. Returns null for anything that is not a signed media URL.
+ * The stored path inside a private media link (/bucket/path?X-Amz-…), so an
+ * expired link can be replaced. Null for anything else.
  */
-export function storagePathFromSignedUrl(url: string, bucket = 'media'): string | null {
+export function storagePathFromSignedUrl(url: string): string | null {
   try {
     const parsed = new URL(url);
-    const marker = `/storage/v1/object/sign/${bucket}/`;
-    const at = parsed.pathname.indexOf(marker);
-    if (at === -1) return null;
-    const path = decodeURIComponent(parsed.pathname.slice(at + marker.length));
+    if (!parsed.searchParams.has('X-Amz-Signature')) return null;
+    const path = decodeURIComponent(parsed.pathname.split('/').slice(2).join('/'));
     return path && !path.includes('..') ? path : null;
   } catch {
     return null;

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, X } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { apollo } from '@/lib/apollo';
 import { coverExtension, shrinkCover } from '@/lib/cover-image';
 import { removeUnusedSongMedia } from '@/lib/delete-song';
 import { readTags } from '@/lib/id3';
@@ -44,7 +44,7 @@ export function useMissingCovers({ owner, songs, finished, onFound, onNotice }: 
     const control = new AbortController();
     const { signal } = control;
     stop.current = control;
-    const media = supabase.storage.from('media');
+    const media = apollo.media;
     const waiting = [...missing];
     const total = waiting.length;
     // Songs from one album carry the same picture, so it is stored once.
@@ -55,7 +55,7 @@ export function useMissingCovers({ owner, songs, finished, onFound, onNotice }: 
     async function store(cover: Blob) {
       const image = await shrinkCover(cover);
       const path = `${owner}/covers/${crypto.randomUUID()}.${coverExtension(image.type)}`;
-      const { error } = await media.upload(path, image, { contentType: image.type || 'image/jpeg', cacheControl: '31536000' });
+      const { error } = await media.upload(path, image, image.type || 'image/jpeg');
       if (error) throw error;
       return path;
     }
@@ -73,7 +73,7 @@ export function useMissingCovers({ owner, songs, finished, onFound, onNotice }: 
       const path = await saving;
       if (signal.aborted) return;
       // Only fills an empty cover: one chosen meanwhile on any device stays.
-      const { data, error } = await supabase.from('songs').update({ cover_url: path })
+      const { data, error } = await apollo.from('songs').update({ cover_url: path })
         .eq('id', song.id).eq('user_id', owner).is('cover_url', null).select('id');
       if (error) throw error;
       if (!data.length) return;
@@ -116,7 +116,7 @@ export function useMissingCovers({ owner, songs, finished, onFound, onNotice }: 
     else {
       latest.current.onNotice(found ? `Added ${covers}` : 'No covers were found in these song files');
       setHidden(true);
-      await supabase.auth.updateUser({ data: { apollo_covers_checked: true } }).catch(() => {});
+      await apollo.auth.saveSettings({ apollo_covers_checked: true });
     }
     setRun(null);
   }

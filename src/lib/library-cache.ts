@@ -13,7 +13,9 @@ export const LINK_SECONDS = 7 * 24 * 60 * 60;
 const RENEW_MS = 2 * 24 * 60 * 60 * 1000;
 
 const songsKey = (userId: string) => 'apollo_library_' + userId;
-const linksKey = (userId: string) => 'apollo_links_' + userId;
+const linksKey = (userId: string) => 'apollo_media_' + userId;
+/** Links from before the music moved. They no longer work. */
+const oldLinksKey = (userId: string) => 'apollo_links_' + userId;
 
 function browserStore(): Store | null {
   try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; }
@@ -59,6 +61,7 @@ export class MediaLinks {
     this.userId = userId;
     this.store = store;
     this.now = now;
+    try { store?.removeItem(oldLinksKey(userId)); } catch { /* Nothing was stored. */ }
     const saved = read(store, linksKey(userId));
     if (!saved || typeof saved !== 'object') return;
     for (const [path, link] of Object.entries(saved)) {

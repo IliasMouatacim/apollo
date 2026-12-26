@@ -7,7 +7,7 @@ import {
   Plus, X, ChevronDown, ChevronRight, Image as ImageIcon, Search,
   Heart, List, Grid, ArrowDownUp, Library, Check,
   RotateCcw, RotateCw, Shuffle, Repeat, Repeat1, ListMusic, ListPlus,
-  ArrowUp, ArrowDown, User as UserIcon, LogOut, MonitorPlay, MonitorSpeaker,
+  ArrowUp, ArrowDown, User as UserIcon, LogOut, MonitorPlay, MonitorSpeaker, CloudOff,
 } from "lucide-react";
 import PlaybackTime from '@/components/PlaybackTime';
 import { DeviceConnectDrawer, DeviceIcon, RemoteDeviceBanner } from '@/components/DeviceConnect';
@@ -27,7 +27,7 @@ import {
   type RepeatMode,
 } from '@/lib/device-connect';
 import { usePlaylists, forgetPlaylists, PlaylistGoneError } from '@/lib/use-playlists';
-import { LINK_SECONDS, MediaLinks, forgetLibrary, readAllRows, readLibrary, saveLibrary } from '@/lib/library-cache';
+import { MediaLinks, forgetLibrary, readAllRows, readLibrary, saveLibrary } from '@/lib/library-cache';
 import { coverExtension, shrinkCover } from '@/lib/cover-image';
 import { DEFAULT_PLAYLIST_COLOR } from '@/lib/playlists';
 import { useConnectChannel } from '@/lib/use-connect-channel';
@@ -50,7 +50,8 @@ import SongSearch from '@/components/SongSearch';
 import { apifyConnection } from '@/lib/apify-connection';
 import { matchesSong } from '@/lib/song-search';
 import YouTubeImport from "@/components/YouTubeImport";
-import { supabase } from "@/lib/supabase";
+import { apollo } from '@/lib/apollo';
+import banner from '@/components/SongSearch.module.css';
 import { extractAudioMetadata } from "@/lib/id3";
 import styles from "./page.module.css";
 
@@ -133,14 +134,13 @@ export default function Home() {
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
   const [isMobilePlayerExpanded, setIsMobilePlayerExpanded] = useState(false);
 
-  // Supabase is the only source of truth for authentication.
   const [user, setUser] = useState<any | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'forgot' | 'recovery'>('signin');
+  /** The music storage isn't connected, so no song can play. */
+  const [storageOff, setStorageOff] = useState(false);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
-  const [authUsername, setAuthUsername] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   /** A result to report in the account dialog that isn't an error. */
@@ -306,33 +306,13 @@ export default function Home() {
     };
   }, []);
 
-  // Restore only a real Supabase session. Signed-out visitors remain signed out.
+  // Opens with the account this browser was signed in to, then checks it with the server.
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+    void apollo.auth.getSession().then(({ data }) => {
       syncUser(data.session?.user ?? null);
       setAuthReady(true);
-    }).catch(() => {
-      setAuthReady(true);
     });
-
-    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        syncUser(session?.user ?? null);
-        setAuthMode('recovery');
-        setAuthPassword('');
-        setAuthError(null);
-        setIsAuthModalOpen(true);
-      } else if (event === 'SIGNED_OUT') {
-        syncUser(null);
-      } else if (session?.user) {
-        syncUser(session.user);
-      }
-      setAuthReady(true);
-    });
-
-    return () => {
-      authListener.subscription.unsubscribe();
-    };
+    return apollo.auth.onAuthStateChange((_event, session) => syncUser(session?.user ?? null));
   }, []);
 
   useEffect(() => {
@@ -412,9 +392,8 @@ export default function Home() {
 
   const requireAccount = (action: () => void) => {
     if (!user) {
-      setAuthMode('signup');
       setAuthError(null);
-      setAuthInfo('Create an account or sign in to add music to your library.');
+      setAuthInfo('Sign in to add music to your library.');
       setIsAuthModalOpen(true);
       return;
     }
@@ -429,15 +408,11 @@ export default function Home() {
     setAuthError(null);
     setAuthInfo(null);
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: authEmail.trim(),
-        password: authPassword,
-      });
-      
+      const { user: account, error } = await apollo.auth.signIn(authEmail.trim(), authPassword);
       if (error) throw error;
-
-      if (data?.user) {
-        syncUser(data.user);
+      if (account) {
+        syncUser(account);
+        setAuthPassword('');
         setIsAuthModalOpen(false);
       }
     } catch (err: any) {
@@ -447,84 +422,10 @@ export default function Home() {
     }
   };
 
-  const handleSignUp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthInfo(null);
-    try {
-      const { data, error } = await supabase.auth.signUp({
-        email: authEmail.trim(),
-        password: authPassword,
-        options: {
-          emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : 'https://apollo-sepia.vercel.app',
-          data: {
-            username: authUsername || authEmail.trim().split('@')[0],
-          },
-        },
-      });
-      if (error) throw error;
-      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-        setAuthMode('signin');
-        setAuthError('An account with this email already exists. Sign in or reset your password.');
-        return;
-      }
-      if (data.session?.user) {
-        syncUser(data.session.user);
-        setIsAuthModalOpen(false);
-      } else {
-        setAuthMode('signin');
-        setAuthInfo('Account created. Check your email to confirm it, then sign in.');
-      }
-    } catch (err: any) {
-      setAuthError(err?.message || "Failed to create account.");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleForgotPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthInfo(null);
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(authEmail.trim(), {
-        redirectTo: typeof window !== 'undefined' ? window.location.origin : 'https://apollo-sepia.vercel.app',
-      });
-      if (error) throw error;
-      setAuthMode('signin');
-      setAuthInfo('Password reset link sent. Check your email to choose a new password.');
-    } catch (err: any) {
-      setAuthError(err?.message || "Failed to send password reset email.");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleUpdatePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthInfo(null);
-    try {
-      const { error } = await supabase.auth.updateUser({ password: authPassword });
-      if (error) throw error;
-      setAuthPassword('');
-      setAuthError(null);
-      setAuthMode('signin');
-      setIsAuthModalOpen(false);
-    } catch (err: any) {
-      setAuthError(err?.message || "Failed to update password.");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
   const handleSignOut = async () => {
     const account = userId;
     // Only this device: signing out of the website shouldn't sign out the phone.
-    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    const { error } = await apollo.auth.signOut();
     if (error) {
       setNotice('Couldn’t sign out. Check your connection and try again.');
       return;
@@ -579,18 +480,18 @@ export default function Home() {
   async function saveSong(song: Song, details: SongDetails) {
     const account = userId;
     if (!account || song.user_id !== account) return;
-    const media = supabase.storage.from('media');
+    const { media } = apollo;
     const { cover: chosenCover, ...changes } = details;
     let coverPath: string | null | undefined = chosenCover === null ? null : undefined;
     if (chosenCover) {
       const image = await shrinkCover(chosenCover);
       coverPath = `${account}/covers/${crypto.randomUUID()}.${coverExtension(image.type)}`;
-      const { error } = await media.upload(coverPath, image, { contentType: image.type || 'image/jpeg', cacheControl: '31536000' });
+      const { error } = await media.upload(coverPath, image, image.type || 'image/jpeg');
       if (error) throw error;
     }
     const update = coverPath === undefined ? changes : { ...changes, cover_url: coverPath };
     await changeLibrary(async () => {
-      const { data, error } = await supabase.from('songs').update(update).eq('id', song.id).eq('user_id', account).select('id').maybeSingle();
+      const { data, error } = await apollo.from('songs').update(update).eq('id', song.id).eq('user_id', account).select('id').maybeSingle();
       if (!error && data) return;
       if (coverPath) void media.remove([coverPath]);
       throw error ?? new Error('This song was deleted on another device.');
@@ -1016,9 +917,8 @@ export default function Home() {
             setDroppedFiles(audioFiles);
             setIsModalOpen(true);
           } else {
-            setAuthMode('signup');
             setAuthError(null);
-            setAuthInfo('Create an account or sign in to add music to your library.');
+            setAuthInfo('Sign in to add music to your library.');
             setIsAuthModalOpen(true);
           }
         } else {
@@ -1073,7 +973,7 @@ export default function Home() {
     setLibraryError(null);
     try {
       const rows = await readAllRows<Song>(async (from, to) => {
-        const { data, error } = await supabase
+        const { data, error } = await apollo
           .from('songs')
           .select('id, title, artist, album, year, genre, url, cover_url, is_liked, plays, created_at, user_id')
           .eq('user_id', userId)
@@ -1086,12 +986,13 @@ export default function Home() {
       if (libraryVersion.current !== version) return;
       const links = mediaLinks(userId);
       const used = new Set<string>();
-      const media = supabase.storage.from('media');
       const privateSongs = await resolveMedia<Song>(rows, paths => {
         for (const path of paths) used.add(path);
         return links.sign(paths, async stale => {
-          const result = await media.createSignedUrls(stale, LINK_SECONDS);
-          if (result.error) throw result.error;
+          const result = await apollo.media.links(stale);
+          // Without the storage the library still opens; its songs just can't play.
+          setStorageOff(result.error?.code === 'storage_off');
+          if (result.error && result.error.code !== 'storage_off') throw result.error;
           return result.data;
         });
       });
@@ -1102,7 +1003,7 @@ export default function Home() {
       saveLibrary(userId, rows);
     } catch (e) {
       if (libraryVersion.current !== version) return;
-      console.error("Failed to fetch songs from Supabase", e);
+      console.error("Failed to fetch songs", e);
       // Music already on the screen stays there: one dropped request must not empty the library.
       if (songsRef.current.length) return;
       setLibraryError(e instanceof Error ? e.message : 'Your library could not be loaded.');
@@ -1239,7 +1140,7 @@ export default function Home() {
 
     try {
       await changeLibrary(async () => {
-        const { error } = await supabase.from('songs').update({ is_liked: newLikedState }).eq('id', id).eq('user_id', user.id);
+        const { error } = await apollo.from('songs').update({ is_liked: newLikedState }).eq('id', id).eq('user_id', user.id);
         if (error) throw error;
       });
     } catch (err) {
@@ -1247,7 +1148,7 @@ export default function Home() {
       setNotice('Couldn’t update your favorites. Check your connection and try again.');
       setLikedSongIds(prev => (newLikedState ? prev.filter(item => item !== id) : [...prev, id]));
       setSongs(prev => prev.map(s => s.id === id ? { ...s, is_liked: isCurrentlyLiked } : s));
-      console.error("Failed to update like status in Supabase", err);
+      console.error("Failed to update like status", err);
     }
   };
 
@@ -1256,8 +1157,8 @@ export default function Home() {
     const account = userIdRef.current;
     const plays = (songsByIdRef.current.get(id)?.plays || 0) + 1;
     setSongs(prev => prev.map(s => s.id === id ? { ...s, plays } : s));
-    if (account) void supabase.from('songs').update({ plays }).eq('id', id).eq('user_id', account).then(({ error }) => {
-      if (error) console.error('Failed to update play count in Supabase', error);
+    if (account) void apollo.from('songs').update({ plays }).eq('id', id).eq('user_id', account).then(({ error }) => {
+      if (error) console.error('Failed to update play count', error);
     });
   };
 
@@ -1265,7 +1166,7 @@ export default function Home() {
     if (!user || chosen.user_id !== user.id) return;
     const song = songsByIdRef.current.get(chosen.id) ?? chosen;
     if (!song.url) {
-      setNotice('Audio unavailable. Reload your library to try again.');
+      setNotice(storageOff ? 'Your songs can’t play yet: Apollo’s new music storage isn’t connected.' : 'Audio unavailable. Reload your library to try again.');
       return;
     }
     if (fromLibrary) {
@@ -1920,9 +1821,9 @@ export default function Home() {
   const resignSong = async (song: Song): Promise<string | null> => {
     const path = storagePathFromSignedUrl(song.url);
     if (!path) return null;
-    const { data, error } = await supabase.storage.from('media').createSignedUrl(path, LINK_SECONDS);
-    if (error || !data?.signedUrl) return null;
-    const url = data.signedUrl;
+    const { data, error } = await apollo.media.links([path]);
+    const url = data[0]?.signedUrl;
+    if (error || !url) return null;
     if (song.user_id) mediaLinks(song.user_id).set(path, url);
     setSongs(prev => prev.map(item => item.id === song.id ? { ...item, url } : item));
     if (currentSongRef.current?.id === song.id) currentSongRef.current = { ...currentSongRef.current, url };
@@ -2178,13 +2079,9 @@ export default function Home() {
     searchRef.current?.blur();
     contentRef.current?.scrollTo(0, 0);
   }
-  function changeAuthMode(mode: typeof authMode) {
-    setAuthMode(mode);
+  function showAccount() {
     setAuthError(null);
     setAuthInfo(null);
-  }
-  function showAccount() {
-    changeAuthMode('signin');
     setIsAuthModalOpen(true);
   }
 
@@ -2355,7 +2252,11 @@ export default function Home() {
         <div ref={contentRef} className={ui.scroll} data-playing={!!displaySong}>
           <div className={ui.page}>
           {(!onYouTube || loading || libraryError) && saves.banner()}
-          {!searching && !loading && !libraryError && (home || (activeTab === 'my-library' && !activePlaylistId)) && missingCovers}
+          {!searching && !loading && !libraryError && storageOff && songs.length > 0 && <div className={banner.save} role="status">
+            <CloudOff size={20} aria-hidden="true"/>
+            <div><strong>Your songs can’t play yet</strong>Your library is here. The music itself still has to move to Apollo’s new storage.</div>
+          </div>}
+          {!searching && !loading && !libraryError && (home || (activeTab === 'my-library' && !activePlaylistId)) && !storageOff && missingCovers}
           <div key={viewKey} className={ui.view}>
           {home ? <MusicHome mix={mix} songs={songs} playlists={playlists} signedIn={!!user}
             currentId={displaySong?.id} playing={displayPlaying} playingMix={playingMix} loading={loading}
@@ -2590,12 +2491,11 @@ export default function Home() {
 
       <Sheet label="Account" open={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)}>
         <div className={styles.head} data-sheet-drag>
-          <h2>{authMode === 'recovery' ? 'Set a new password' : user ? 'Settings' : authMode === 'signin' ? 'Sign in to Apollo' :
-            authMode === 'forgot' ? 'Reset your password' : 'Create your account'}</h2>
+          <h2>{user ? 'Settings' : 'Sign in to Apollo'}</h2>
           <button className={styles.close} aria-label="Close dialog" onClick={() => setIsAuthModalOpen(false)}><X size={20}/></button>
         </div>
 
-        {user && authMode !== 'recovery' ? (
+        {user ? (
           <div className={styles.account}>
             <div className={styles.profile}>
               <span>{(user.user_metadata?.username?.[0] || user.email?.[0] || 'A').toUpperCase()}</span>
@@ -2611,36 +2511,20 @@ export default function Home() {
           </div>
         ) : (
           <div>
-            {!user && (authMode === 'signin' || authMode === 'signup') && (
-              <div className={styles.tabs}>
-                <button aria-pressed={authMode === 'signin'} onClick={() => changeAuthMode('signin')}>Sign in</button>
-                <button aria-pressed={authMode === 'signup'} onClick={() => changeAuthMode('signup')}>Create account</button>
-              </div>
-            )}
-            <form className={styles.form} onSubmit={authMode === 'recovery' ? handleUpdatePassword : authMode === 'signin' ? handleSignIn :
-              authMode === 'forgot' ? handleForgotPassword : handleSignUp}>
+            <form className={styles.form} onSubmit={handleSignIn}>
               {authError ? <div className={styles.message} role="alert">{authError}</div> :
                 authInfo && <div className={styles.message} role="status">{authInfo}</div>}
-              {authMode === 'signup' && <label className={styles.field}>Username
-                <input type="text" className="input-cyber" autoComplete="username" value={authUsername} required
-                  onChange={event => setAuthUsername(event.target.value)}/>
-              </label>}
-              {authMode !== 'recovery' && <label className={styles.field}>Email
+              <label className={styles.field}>Email
                 <input type="email" className="input-cyber" placeholder="you@example.com" autoComplete="email" value={authEmail} required
                   onChange={event => setAuthEmail(event.target.value)}/>
-              </label>}
-              {authMode !== 'forgot' && <label className={styles.field}>{authMode === 'recovery' ? 'New password' : 'Password'}
-                <input type="password" className="input-cyber" value={authPassword} minLength={authMode === 'signin' ? undefined : 8} required
-                  placeholder={authMode === 'signin' ? undefined : 'At least 8 characters'}
-                  autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
+              </label>
+              <label className={styles.field}>Password
+                <input type="password" className="input-cyber" value={authPassword} required autoComplete="current-password"
                   onChange={event => setAuthPassword(event.target.value)}/>
-              </label>}
+              </label>
               <button type="submit" className={`btn-neon ${styles.btnWide}`} disabled={authLoading}>
-                {authLoading ? 'Please wait…' : authMode === 'recovery' ? 'Save new password' : authMode === 'signin' ? 'Sign in' :
-                  authMode === 'forgot' ? 'Send reset link' : 'Create account'}
+                {authLoading ? 'Please wait…' : 'Sign in'}
               </button>
-              {authMode === 'signin' && <button type="button" className={styles.textButton} onClick={() => changeAuthMode('forgot')}>Forgot password?</button>}
-              {authMode === 'forgot' && <button type="button" className={styles.textButton} onClick={() => changeAuthMode('signin')}>Back to sign in</button>}
             </form>
           </div>
         )}
@@ -2914,8 +2798,12 @@ function UploadModal({
   const handleUpload = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    const { data: authData, error: authError } = await supabase.auth.getUser();
-    if (authError || !authData.user || authData.user.id !== user.id) {
+    const { data: authData, error: authError } = await apollo.auth.getUser();
+    if (authError && authError.status !== 401) {
+      setError(authError.message);
+      return;
+    }
+    if ( !authData.user || authData.user.id !== user.id) {
       setError('Your session has expired. Sign in again to upload.');
       return;
     }
@@ -2935,15 +2823,14 @@ function UploadModal({
       if (cover) {
         const image = await shrinkCover(cover);
         const coverPath = `${user.id}/covers/${crypto.randomUUID()}.${coverExtension(image.type)}`;
-        const { error: coverError } = await supabase.storage
-          .from('media')
-          .upload(coverPath, image, { contentType: image.type || 'image/jpeg', cacheControl: '31536000' });
+        const { error: coverError } = await apollo.media.upload(coverPath, image, image.type || 'image/jpeg');
           
         if (coverError) throw coverError;
         globalCoverUrl = coverPath;
       }
 
       let completedCount = 0;
+      let failure = 'Check your connection and retry.';
       const CONCURRENCY_LIMIT = 5;
 
       const processTrack = async (item: ParsedTrackItem, i: number) => {
@@ -2951,11 +2838,10 @@ function UploadModal({
           const cleanFileName = sanitizeStorageKey(item.file.name);
           const musicPath = `${user.id}/music/${Date.now()}-${i}-${cleanFileName}`;
           
-          const { error: musicError } = await supabase.storage
-            .from('media')
-            .upload(musicPath, item.file, { contentType: item.file.type || audioMimeType(item.file.name, ''), cacheControl: '31536000' });
+          const { error: musicError } = await apollo.media.upload(musicPath, item.file, item.file.type || audioMimeType(item.file.name, ''));
             
           if (musicError) {
+            failure = musicError.message;
             throw musicError;
           }
           
@@ -2964,9 +2850,7 @@ function UploadModal({
             try {
               const image = await shrinkCover(item.coverBlob);
               const coverPath = `${user.id}/covers/${crypto.randomUUID()}.${coverExtension(image.type)}`;
-              const { error: itemCoverErr } = await supabase.storage
-                .from('media')
-                .upload(coverPath, image, { contentType: image.type || 'image/jpeg', cacheControl: '31536000' });
+              const { error: itemCoverErr } = await apollo.media.upload(coverPath, image, image.type || 'image/jpeg');
               
               if (!itemCoverErr) {
                 trackCoverUrl = coverPath;
@@ -3035,17 +2919,17 @@ function UploadModal({
       const workers = Array(Math.min(CONCURRENCY_LIMIT, parsedTracks.length)).fill(0).map(() => worker());
       await Promise.all(workers);
 
-      if (!validResults.length) throw new Error("No tracks could be saved. Check your connection and retry.");
+      if (!validResults.length) throw new Error('No tracks could be saved. ' + failure);
       if (validResults.length > 0) {
         const chunkSize = 50;
         for (let i = 0; i < validResults.length; i += chunkSize) {
           const chunk = validResults.slice(i, i + chunkSize);
-          const { error: dbError, status } = await supabase.from('songs').insert(chunk);
+          const { error: dbError, status } = await apollo.from('songs').insert(chunk);
           if (dbError) {
             // Clearly refused, so nothing in the library uses these files. After a dropped connection it might.
             if (status >= 400 && status < 500) {
               const unused = validResults.slice(i).flatMap(item => [item.url, item.cover_url]).filter((path): path is string => !!path);
-              void supabase.storage.from('media').remove([...new Set(unused)]);
+              void apollo.media.remove([...new Set(unused)]);
             }
             throw dbError;
           }

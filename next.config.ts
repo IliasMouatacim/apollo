@@ -1,18 +1,18 @@
 import type { NextConfig } from "next";
-import { supabaseUrl } from "./src/lib/supabase-url";
 
 const isDev = process.env.NODE_ENV === 'development';
-const supabaseHost = new URL(supabaseUrl).host;
+/** Where the browser downloads and uploads music. The other address is only for testing. */
+const storage = process.env.R2_ENDPOINT || 'https://*.r2.cloudflarestorage.com';
 
-/** Only Apollo's own code runs here, and it only talks to Apollo and Supabase. */
+/** Only Apollo's own code runs here, and it only talks to Apollo and its music storage. */
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "media-src 'self' data: blob: https:",
+  `img-src 'self' data: blob: https:${process.env.R2_ENDPOINT ? ' ' + storage : ''}`,
+  `media-src 'self' data: blob: https:${process.env.R2_ENDPOINT ? ' ' + storage : ''}`,
   "font-src 'self' data:",
-  `connect-src 'self' blob: https://${supabaseHost} wss://${supabaseHost}${isDev ? ' ws:' : ''}`,
+  `connect-src 'self' blob: ${storage}${isDev ? ' ws:' : ''}`,
   "worker-src 'self'",
   "manifest-src 'self'",
   "object-src 'none'",
@@ -34,13 +34,6 @@ const nextConfig: NextConfig = {
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
       ],
     }];
-  },
-  env: {
-    // Vercel's Supabase integration injects SUPABASE_URL and SUPABASE_ANON_KEY
-    // but client components need the NEXT_PUBLIC_ prefix to access them.
-    // This maps the server-side vars so the browser can use them.
-    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || '',
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '',
   },
 };
 
