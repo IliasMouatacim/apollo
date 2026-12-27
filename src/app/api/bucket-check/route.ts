@@ -27,7 +27,11 @@ export async function GET() {
       const response = await fetch(signedLink(storage, 'GET', '', 300, { 'list-type': '2', ...(next ? { 'continuation-token': next } : {}) }),
         { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
       const xml = await response.text();
-      if (!response.ok) return Response.json({ problem: 'storage refused', status: response.status, code: xml.match(/<Code>(\w+)<\/Code>/)?.[1] }, { headers });
+      if (!response.ok) return Response.json({ problem: 'storage refused', status: response.status, code: xml.match(/<Code>(\w+)<\/Code>/)?.[1], shape: {
+        bucket: storage.bucket === 'apollo-music', bucketLength: storage.bucket.length, bucketValid: /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(storage.bucket),
+        account: /^https:\/\/[0-9a-f]{32}\.r2\.cloudflarestorage\.com$/.test(storage.endpoint),
+        keyId: /^[0-9a-f]{32}$/.test(storage.keyId), secret: /^[0-9a-f]{64}$/.test(storage.secret),
+      } }, { headers });
       const field = (item: string, name: string) => plain(item.match(new RegExp(`<${name}>([^<]*)</${name}>`))?.[1] ?? '');
       for (const [, item] of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
         files.push({ path: field(item, 'Key'), size: +field(item, 'Size'), etag: field(item, 'ETag').replaceAll('"', ''), uploaded: field(item, 'LastModified') });

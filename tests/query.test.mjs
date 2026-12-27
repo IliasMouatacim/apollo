@@ -64,5 +64,6 @@ test('media links are signed and give their path back', () => {
   assert.match(link, /\/music\/1111[\w-]+\/music\/a%20%281%29%C3%A9\.mp3\?X-Amz-Algorithm=AWS4-HMAC-SHA256&.*&X-Amz-Signature=[0-9a-f]{64}$/);
   assert.equal(storagePathFromSignedUrl(link), alice + '/music/a (1)é.mp3');
   assert.equal(storageConfig({}), null);
+  assert.equal(storageConfig({ R2_ACCOUNT_ID: 'abc', R2_BUCKET: ' b\n', R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's' }).bucket, 'b');
   assert.equal(storageConfig({ R2_ACCOUNT_ID: 'abc', R2_BUCKET: 'b', R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's' }).endpoint, 'https://abc.r2.cloudflarestorage.com');
 });
