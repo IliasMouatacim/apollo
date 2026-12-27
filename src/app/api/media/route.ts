@@ -20,7 +20,8 @@ export async function POST(request: Request) {
     const storage = storageConfig();
     if (!storage) return reply({ error: 'Apollo’s music storage isn’t connected yet.', code: 'storage_off' }, 503);
 
-    if (body.action === 'play') {
+    // 'restore' puts a missing file back where the account's own song expects it.
+    if (body.action === 'play' || body.action === 'restore') {
       const others = paths.filter(path => !ownsPath(account.id, path));
       // Some of the oldest songs sit in a shared folder. Having the song is what gives access.
       const { rows } = others.length ? await pool().query(
@@ -28,7 +29,8 @@ export async function POST(request: Request) {
          union select cover_url from songs where user_id = $1 and cover_url = any($2)`, [account.id, others]) : { rows: [] };
       const allowed = new Set(rows.map(row => row.path));
       return reply({ links: paths.map(path => ({
-        path, signedUrl: ownsPath(account.id, path) || allowed.has(path) ? playLink(storage, path, LINK_SECONDS) : null,
+        path, signedUrl: ownsPath(account.id, path) || allowed.has(path) 
+          ? (body.action === 'play' ? playLink(storage, path, LINK_SECONDS) : signedLink(storage, 'PUT', path, 3600)) : null,
       })) });
     }
 

@@ -1,0 +1,24 @@
+.scroll { height: 100dvh; overflow-y: auto; background: var(--bg-deep); }
+.page { box-sizing: border-box; max-width: 680px; margin: 0 auto; padding: calc(40px + env(safe-area-inset-top)) 20px calc(48px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-start; gap: 20px; color: var(--text-primary); }
+.page h1 { font-size: clamp(28px, 6vw, 42px); letter-spacing: -.035em; line-height: 1.1; text-wrap: balance; }
+.page p { font-size: 15px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+.page .lead { font-size: 17px; }
+.page .problem { color: var(--danger); }
+.panel, .drop, .missing { width: 100%; box-sizing: border-box; background: var(--bg-surface); border: 1px solid var(--border-glass); border-radius: var(--panel-radius); padding: 20px; }
+.panel { display: flex; flex-direction: column; gap: 10px; }
+.drop { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 40px 24px; text-align: center; border-style: dashed; border-width: 2px; transition: border-color .16s ease, background .16s ease; }
+.drop[data-over] { border-color: var(--accent); background: var(--soft); }
+.drop > * { pointer-events: auto; }
+.drop > svg { color: var(--accent); }
+.drop > strong { font-size: 19px; }
+.drop p { max-width: 46ch; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.drop .actions { justify-content: center; }
+.actions > * { min-height: 44px; }
+.bar { height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--accent); border-radius: 999px; transition: width .4s ease; }
+.missing summary { cursor: pointer; min-height: 24px; font-weight: 600; }
+.list { list-style: none; margin: 10px 0 0; padding: 0; max-height: 360px; overflow-y: auto; }
+.list li { display: flex; flex-direction: column; gap: 2px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.list span { color: var(--text-secondary); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .bar > div, .drop { transition: none; } }

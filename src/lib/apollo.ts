@@ -116,9 +116,11 @@ const media = {
     const { data, error } = await ask('POST', '/api/media', { action: 'play', paths });
     return { data: (data?.links ?? []) as { path: string; signedUrl: string | null }[], error };
   },
-  async upload(path: string, file: Blob, type: string) {
-    const { data, error } = await ask('POST', '/api/media', { action: 'upload', paths: [path] });
+  /** 'restore' is for a file one of the account's songs already points to. */
+  async upload(path: string, file: Blob, type: string, action: 'upload' | 'restore' = 'upload') {
+    const { data, error } = await ask('POST', '/api/media', { action, paths: [path] });
     if (error) return { error };
+    if (!data.links[0]?.signedUrl) return { error: { message: 'That song isn’t in your library anymore.', status: 403 } };
     try {
       // Straight to the storage, so a large file never has to fit through the server.
       const response = await fetch(data.links[0].signedUrl, { method: 'PUT', body: file, headers: { 'Content-Type': type } });

@@ -57,3 +57,31 @@ export async function removeFiles(config: StorageConfig, paths: string[]) {
   }));
   if (results.includes(false)) throw new Error('Some files could not be removed');
 }
+
+const plain = (text: string) => text.replace(/&(?:(lt|gt|quot|apos|amp)|#(\d+)|#x([\da-f]+));/gi, (_, name, decimal, hex) =>
+  name ? ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' } as Record<string, string>)[name.toLowerCase()]
+    : String.fromCodePoint(decimal ? Number(decimal) : parseInt(hex, 16)));
+const field = (xml: string, name: string) => plain(xml.match(new RegExp(`<${name}>([^<]*)</${name}>`))?.[1] ?? '');
+
+export function readListing(xml: string) {
+  return {
+    paths: [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map(([, item]) => field(item, 'Key')),
+    next: field(xml, 'NextContinuationToken') || null,
+  };
+}
+
+/** The path of every stored file. */
+export async function listFiles(config: StorageConfig) {
+  const all = new Set<string>();
+  let next: string | null = null;
+  do {
+    const response: Response = await fetch(signedLink(config, 'GET', '', 300, { 'list-type': '2', ...(next ? { 'continuation-token': next } : {}) }),
+      { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
+    const xml = await response.text();
+    if (!response.ok) throw new Error(`Storage answered ${response.status} ${field(xml, 'Code')}`);
+    const page = readListing(xml);
+    page.paths.forEach(path => all.add(path));
+    next = page.next;
+  } while (next);
+  return all;
+}
