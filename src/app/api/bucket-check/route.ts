@@ -29,7 +29,7 @@ export async function GET() {
       const xml = await response.text();
       if (!response.ok) return Response.json({ problem: 'storage refused', status: response.status, code: xml.match(/<Code>(\w+)<\/Code>/)?.[1] }, { headers });
       const field = (item: string, name: string) => plain(item.match(new RegExp(`<${name}>([^<]*)</${name}>`))?.[1] ?? '');
-      for (const [, item] of xml.matchAll(/<Contents>(.*?)<\/Contents>/gs)) {
+      for (const [, item] of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
         files.push({ path: field(item, 'Key'), size: +field(item, 'Size'), etag: field(item, 'ETag').replaceAll('"', ''), uploaded: field(item, 'LastModified') });
       }
       next = field(xml, 'NextContinuationToken') || undefined;
